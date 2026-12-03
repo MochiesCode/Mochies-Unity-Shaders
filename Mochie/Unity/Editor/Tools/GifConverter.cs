@@ -4,8 +4,6 @@
 // Used with permission:
 // https://i.imgur.com/G4OZj8V.png
 
-// GIF decoding and resizing rewritten in plain C# so it doesn't need System.Drawing or a csc.rsp
-
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,7 +18,7 @@ namespace Mochie {
             List<Texture2D> array = GetGifFrames(path);
             if (array == null) return;
             Texture2DArray arrayTexture = Textre2DArrayToAsset(array.ToArray());
-            AssetDatabase.CreateAsset(arrayTexture, path.Replace(".gif", ".asset"));
+            AssetDatabase.CreateAsset(arrayTexture, Path.ChangeExtension(path, ".asset"));
             AssetDatabase.SaveAssets();
             foreach (Texture2D frame in array)
                 UnityEngine.Object.DestroyImmediate(frame);
@@ -94,15 +92,12 @@ namespace Mochie {
             return gifFrames;
         }
 
-        // Bicubic resize that widens the filter when shrinking and mirrors at the edges.
-        // Takes top-down rows (GIF order) and returns bottom-up rows (Texture2D order).
         internal static Color32[] Resize(Color32[] src, int srcWidth, int srcHeight, int width, int height){
             int[] xIndex, yIndex;
             float[] xWeight, yWeight;
             int xTaps = BuildTaps(srcWidth, width, out xIndex, out xWeight);
             int yTaps = BuildTaps(srcHeight, height, out yIndex, out yWeight);
 
-            // Premultiplied so transparent pixels don't bleed their color into the edges
             float[] pre = new float[src.Length * 4];
             for (int i = 0; i < src.Length; i++){
                 float a = src[i].a / 255f;
@@ -185,8 +180,6 @@ namespace Mochie {
         }
     }
 
-    // Minimal GIF decoder. ReadFrame returns each frame composited over the previous ones
-    // (the way browsers show it) as top-down rows, with transparent pixels left at alpha 0.
     class GifDecoder {
         class Frame {
             public int x, y, width, height;
@@ -213,7 +206,7 @@ namespace Mochie {
             width = ReadUInt16();
             height = ReadUInt16();
             int flags = ReadByte();
-            pos += 2; // Background color and aspect ratio aren't used
+            pos += 2;
             Color32[] globalPalette = (flags & 0x80) != 0 ? ReadPalette(flags) : null;
 
             int disposal = 0, transparent = -1;
@@ -222,7 +215,6 @@ namespace Mochie {
                     int block = ReadByte();
                     if (block == 0x3B) break;
                     if (block == 0x21){
-                        // Graphic control extension: disposal and transparency for the next frame
                         if (ReadByte() == 0xF9 && pos + 4 < bytes.Length){
                             disposal = (bytes[pos+1] >> 2) & 7;
                             transparent = (bytes[pos+1] & 1) != 0 ? bytes[pos+4] : -1;
@@ -253,7 +245,6 @@ namespace Mochie {
                     else break;
                 }
             }
-            // Like browsers, keep the frames read before a damaged or cut off part
             catch (Exception) when (frames.Count > 0){}
 
             if (frames.Count == 0)
@@ -296,7 +287,6 @@ namespace Mochie {
             return (Color32[])canvas.Clone();
         }
 
-        // Browsers clear "restore to background" areas to transparent rather than the background color
         void Clear(Frame f){
             for (int y = f.y; y < Math.Min(f.y + f.height, height); y++)
                 for (int x = f.x; x < Math.Min(f.x + f.width, width); x++)
@@ -309,7 +299,6 @@ namespace Mochie {
                 for (int i = 0; i < height; i++) rows[i] = i;
                 return rows;
             }
-            // Interlaced frames store every 8th row, then the rows between them in 3 more passes
             int[] start = {0, 4, 2, 1};
             int[] step = {8, 8, 4, 2};
             int n = 0;
@@ -319,7 +308,6 @@ namespace Mochie {
             return rows;
         }
 
-        // Stops early on damaged data, count is how many pixels were decoded
         static byte[] DecodeLzw(byte[] data, int minCodeSize, int pixelCount, out int count){
             byte[] output = new byte[pixelCount];
             short[] prefix = new short[4096];
@@ -399,7 +387,6 @@ namespace Mochie {
 
         byte[] ReadSubBlocks(){
             using (MemoryStream data = new MemoryStream()){
-                // A cut off file keeps the data it has, so its last frame is shown partly drawn
                 while (pos < bytes.Length){
                     int size = Math.Min(bytes[pos++], bytes.Length - pos);
                     if (size == 0) break;

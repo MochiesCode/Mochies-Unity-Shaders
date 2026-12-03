@@ -15,7 +15,6 @@ namespace Mochie {
         static readonly Vector2 DockedMaxSize = new Vector2(4000f, 4000f);
         const float ThumbnailSize = 64f;
         const int MaxSize = 16384;
-        const string WikiURL = "https://github.com/MochiesCode/Mochies-Unity-Shaders/wiki/Utilities#texture-packer";
 
         static readonly string[] ChannelLetters = {"R", "G", "B", "A"};
         static readonly Color[] ChannelColors = {
@@ -86,7 +85,7 @@ namespace Mochie {
         GUIStyle badgeStyle;
         GUIStyle paddingStyle;
 
-        [MenuItem("Tools/Mochie/Texture Packer", priority = 1001)]
+        [MenuItem("Tools/Mochie/Texture Packer", priority = 1)]
         static void Init(){
             TexturePackerWindow window = GetWindow<TexturePackerWindow>();
             window.titleContent = new GUIContent("Texture Packer");
@@ -103,7 +102,6 @@ namespace Mochie {
             packer = new PackerRenderer();
             openWindows.Add(this);
             Undo.undoRedoPerformed += OnUndoRedo;
-            // A refresh queued before a script reload never runs, so don't let it block the next one
             refreshQueued = false;
             resizeQueued = false;
             QueueRefresh();
@@ -122,7 +120,6 @@ namespace Mochie {
             QueueRefresh();
         }
 
-        // Called after assets are imported, so previews follow edits to the source files
         internal static void OnAssetsImported(string[] paths){
             if (openWindows.Count == 0)
                 return;
@@ -135,7 +132,6 @@ namespace Mochie {
             }
         }
 
-        // Previews render outside of OnGUI, since loading a source can import assets
         void QueueRefresh(){
             if (refreshQueued)
                 return;
@@ -179,7 +175,6 @@ namespace Mochie {
                 return;
             }
 
-            // Floating windows always use the wide layout, since FitToContent locks their width
             if (!docked || position.width >= WideLayoutWidth){
                 Rect body = EditorGUILayout.BeginHorizontal();
                 channelScroll = EditorGUILayout.BeginScrollView(channelScroll);
@@ -195,8 +190,6 @@ namespace Mochie {
                 EditorGUILayout.EndScrollView();
                 EditorGUILayout.EndVertical();
                 EditorGUILayout.EndHorizontal();
-                // Content rects only have their real sizes during Repaint. The body fills the visible area, so the
-                // difference to the content is how much taller the window needs to be, whatever its tab and border take.
                 if (Event.current.type == EventType.Repaint)
                     FitToContent(position.height + Mathf.Max(channelsRect.height, outputRect.height) - body.height);
             }
@@ -213,9 +206,6 @@ namespace Mochie {
                 FitToContent(0f);
         }
 
-        // A floating window is sized to its contents, with its min and max size set to match so it can't be
-        // resized by hand. Taller content than the screen fits scrolls instead. Docked windows are sized by
-        // their dock area, so they get the normal limits back.
         void FitToContent(float windowHeight){
             Vector2 size;
             if (docked)
@@ -224,26 +214,22 @@ namespace Mochie {
                 float screenHeight = Screen.currentResolution.height / EditorGUIUtility.pixelsPerPoint - 100f;
                 size = new Vector2(FloatingWidth, Mathf.Min(Mathf.Ceil(windowHeight), screenHeight));
             }
-            // Sizes are compared within a pixel, since Unity can round them at fractional display scaling
             bool fits = docked
                 ? minSize == DockedMinSize && maxSize == DockedMaxSize
                 : Near(position.size, size) && Near(minSize, size) && Near(maxSize, size);
             if (fits || resizeQueued)
                 return;
-            // Resizing during OnGUI would change the layout mid-pass
             resizeQueued = true;
             EditorApplication.delayCall += () => {
                 if (this == null)
                     return;
                 resizeQueued = false;
-                // Changing the size limits can move a floating window, so keep where it was
                 Vector2 windowPos = position.position;
                 if (docked){
                     minSize = DockedMinSize;
                     maxSize = DockedMaxSize;
                     return;
                 }
-                // Unity clamps each limit against the other, so the one that moves away from the current size goes first
                 if (size.y > maxSize.y || size.x > maxSize.x){
                     maxSize = size;
                     minSize = size;
@@ -263,7 +249,6 @@ namespace Mochie {
             Rect presetRect = GUILayoutUtility.GetRect(presetContent, EditorStyles.toolbarDropDown, GUILayout.MaxWidth(240f));
             if (EditorGUI.DropdownButton(presetRect, presetContent, FocusType.Passive, EditorStyles.toolbarDropDown))
                 ShowPresetMenu(presetRect);
-            // These change which controls the channels draw, so the rest of this GUI pass is skipped
             if (GUILayout.Button(fillFromSelectionLabel, EditorStyles.toolbarButton)){
                 FillFromSelection();
                 GUIUtility.ExitGUI();
@@ -274,7 +259,7 @@ namespace Mochie {
                 GUIUtility.ExitGUI();
             }
             if (GUILayout.Button(helpIcon, EditorStyles.toolbarButton))
-                Application.OpenURL(WikiURL);
+                Application.OpenURL(MGUI.DocsURL("Texture-Packer"));
             EditorGUILayout.EndHorizontal();
         }
 
@@ -305,8 +290,6 @@ namespace Mochie {
             menu.DropDown(rect);
         }
 
-        // Applies the preset's layout. With carryTextures, assigned textures move to the channel with the same name
-        // (roughness and smoothness swap places inverted), or stay put if no names match, keeping their settings.
         void ApplyPreset(PackerPreset preset, bool carryTextures, bool recordUndo){
             if (recordUndo)
                 Undo.RecordObject(this, "Apply Texture Packer Preset");
@@ -398,7 +381,6 @@ namespace Mochie {
             }
         }
 
-        // Saves the current channels and output settings, without their textures
         void SavePreset(string name){
             if (this == null)
                 return;
@@ -438,8 +420,6 @@ namespace Mochie {
             PackerPresets.SaveUser(userPresets);
         }
 
-        // Assigns the selected textures to the channels named after their maps. Textures naming more than one
-        // channel (like "MetallicSmoothness") are left out, and roughness fills smoothness inverted (and the reverse).
         void FillFromSelection(){
             Texture[] selected = Selection.GetFiltered<Texture>(SelectionMode.Assets | SelectionMode.DeepAssets)
                 .Where(t => t.dimension == TextureDimension.Tex2D)
@@ -491,7 +471,6 @@ namespace Mochie {
                 DrawChannel(i);
         }
 
-        // Layout decisions use the state from before this event, since controls can't appear or disappear between Layout and the event that changed them
         void DrawChannel(int i){
             PackerChannel original = channels[i];
             PackerChannel c = original.Clone();
@@ -564,7 +543,6 @@ namespace Mochie {
             GUILayout.Space(2f);
         }
 
-        // Texture fields draw as a large thumbnail picker unless their height is set
         Texture TextureField(Texture tex){
             Texture picked = (Texture)EditorGUILayout.ObjectField(textureLabel, tex, typeof(Texture), false, GUILayout.Height(EditorGUIUtility.singleLineHeight));
             if (picked != null && picked != tex && picked.dimension != TextureDimension.Tex2D){
@@ -601,7 +579,6 @@ namespace Mochie {
             if (modified)
                 foldoutRect.width -= 56f;
 
-            // Folding isn't an edit, so it shouldn't trigger the channel's change check
             bool changed = GUI.changed;
             showFiltering[i] = EditorGUI.Foldout(foldoutRect, show, filteringLabel, true);
             GUI.changed = changed;
@@ -627,7 +604,6 @@ namespace Mochie {
             EditorGUILayout.Space(2f);
         }
 
-        // A min/max slider between two value fields, limited to 0-1 with min never above max
         static Vector2 LevelsField(GUIContent label, Vector2 range){
             Rect rect = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), label);
             int indent = EditorGUI.indentLevel;
@@ -724,7 +700,6 @@ namespace Mochie {
             Repaint();
         }
 
-        // A texture moved into the alpha channel turns it on, so it isn't silently left out
         void IncludeAlphaIfAssigned(int channel){
             if (channel == 3 && channels[3].texture != null)
                 includeAlpha = true;
@@ -784,7 +759,6 @@ namespace Mochie {
             bool newSRGB = EditorGUILayout.ToggleLeft(sRGBLabel, sRGB);
             if (EditorGUI.EndChangeCheck()){
                 Undo.RecordObject(this, "Edit Texture Packer Output");
-                // Custom starts from the current size rather than jumping to the last custom one
                 if (newSizeIndex == CustomSizeIndex && !custom){
                     newWidth = size.x;
                     newHeight = size.y;
@@ -835,7 +809,6 @@ namespace Mochie {
             return ext == ".png" || ext == ".tga" ? ext : null;
         }
 
-        // The output texture's path, if it's a file Pack can overwrite in the chosen format
         string GetTargetPath(){
             if (output == null)
                 return null;
@@ -896,7 +869,6 @@ namespace Mochie {
             return name;
         }
 
-        // Next to the current output, or else the first source texture in Assets
         string GetDefaultFolder(){
             string path = output != null ? AssetDatabase.GetAssetPath(output) : GetActiveTextures().Select(AssetDatabase.GetAssetPath).FirstOrDefault(p => p.StartsWith("Assets/", StringComparison.Ordinal));
             return string.IsNullOrEmpty(path) ? "Assets" : Path.GetDirectoryName(path).Replace('\\', '/');
@@ -920,7 +892,6 @@ namespace Mochie {
             if (sizeIndex == CustomSizeIndex)
                 return new Vector2Int(Mathf.Clamp(customWidth, 1, MaxSize), Mathf.Clamp(customHeight, 1, MaxSize));
 
-            // Auto uses the largest source by pixel count, or 1024 when every channel is a fill value
             Vector2Int largest = new Vector2Int(1024, 1024);
             long largestPixels = 0;
             foreach (Texture tex in GetActiveTextures()){
@@ -938,7 +909,6 @@ namespace Mochie {
             return view == 4 && !includeAlpha ? 0 : view;
         }
 
-        // Memory with mip maps, using the compression a new packed texture gets on PC
         static string GetSizeInfo(Vector2Int size, bool alpha){
             double kilobytes = (double)size.x * size.y * (alpha ? 1.0 : 0.5) * 4.0 / 3.0 / 1024.0;
             string memory = kilobytes >= 1024.0 ? (kilobytes / 1024.0).ToString("0.0") + " MB" : Math.Max(1.0, Math.Round(kilobytes)) + " KB";

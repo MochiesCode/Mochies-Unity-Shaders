@@ -11,98 +11,43 @@ float4 _RNM0_TexelSize;
 #define SAMPLE_TEXTURE2D(textureName, samplerName, coord2) textureName.Sample(samplerName, coord2)
 #endif
 
-float4 SampleTexture2DBicubicFilter(TEXTURE2D_ARGS(tex, smp), float2 coord, float4 texSize){
-    coord = coord * texSize.xy - 0.5;
-    float fx = frac(coord.x);
-    float fy = frac(coord.y);
-    coord.x -= fx;
-    coord.y -= fy;
-
-    float4 xcubic = cubic(fx);
-    float4 ycubic = cubic(fy);
-
-    float4 c = float4(coord.x - 0.5, coord.x + 1.5, coord.y - 0.5, coord.y + 1.5);
-    float4 s = float4(xcubic.x + xcubic.y, xcubic.z + xcubic.w, ycubic.x + ycubic.y, ycubic.z + ycubic.w);
-    float4 offset = c + float4(xcubic.y, xcubic.w, ycubic.y, ycubic.w) / s;
-
-    float4 sample0 = SAMPLE_TEXTURE2D(tex, smp, float2(offset.x, offset.z) * texSize.zw);
-    float4 sample1 = SAMPLE_TEXTURE2D(tex, smp, float2(offset.y, offset.z) * texSize.zw);
-    float4 sample2 = SAMPLE_TEXTURE2D(tex, smp, float2(offset.x, offset.w) * texSize.zw);
-    float4 sample3 = SAMPLE_TEXTURE2D(tex, smp, float2(offset.y, offset.w) * texSize.zw);
-
-    float sx = s.x / (s.x + s.y);
-    float sy = s.z / (s.z + s.w);
-
-    return lerp(
-        lerp(sample3, sample2, sx),
-        lerp(sample1, sample0, sx), sy);
-}
+#include "../Common/Bicubic.cginc"
 
 float4 SampleShadowMaskBicubic(float2 uv){
-    #ifdef SHADER_API_D3D11
-        float width, height;
-        unity_ShadowMask.GetDimensions(width, height);
-
-        float4 unity_ShadowMask_TexelSize = float4(width, height, 1.0/width, 1.0/height);
-
-        return SampleTexture2DBicubicFilter(TEXTURE2D_PARAM(unity_ShadowMask, samplerunity_ShadowMask),
-            uv, unity_ShadowMask_TexelSize);
+    #ifdef UNITY_SEPARATE_TEXTURE_SAMPLER
+        return SampleLightmapTexBicubic(TEXTURE2D_PARAM(unity_ShadowMask, samplerunity_ShadowMask), uv);
     #else
         return SAMPLE_TEXTURE2D(unity_ShadowMask, samplerunity_ShadowMask, uv);
     #endif
 }
 
 float4 SampleLightmapBicubic(float2 uv){
-    #ifdef SHADER_API_D3D11
-        float width, height;
-        unity_Lightmap.GetDimensions(width, height);
-
-        float4 unity_Lightmap_TexelSize = float4(width, height, 1.0/width, 1.0/height);
-
-        return SampleTexture2DBicubicFilter(TEXTURE2D_PARAM(unity_Lightmap, samplerunity_Lightmap),
-            uv, unity_Lightmap_TexelSize);
+    #ifdef UNITY_SEPARATE_TEXTURE_SAMPLER
+        return SampleLightmapTexBicubic(TEXTURE2D_PARAM(unity_Lightmap, samplerunity_Lightmap), uv);
     #else
         return SAMPLE_TEXTURE2D(unity_Lightmap, samplerunity_Lightmap, uv);
     #endif
 }
 
 float4 SampleLightmapDirBicubic(float2 uv){
-    #ifdef SHADER_API_D3D11
-        float width, height;
-        unity_LightmapInd.GetDimensions(width, height);
-
-        float4 unity_LightmapInd_TexelSize = float4(width, height, 1.0/width, 1.0/height);
-
-        return SampleTexture2DBicubicFilter(TEXTURE2D_PARAM(unity_LightmapInd, samplerunity_Lightmap),
-            uv, unity_LightmapInd_TexelSize);
+    #ifdef UNITY_SEPARATE_TEXTURE_SAMPLER
+        return SampleLightmapTexBicubic(TEXTURE2D_PARAM(unity_LightmapInd, samplerunity_Lightmap), uv);
     #else
         return SAMPLE_TEXTURE2D(unity_LightmapInd, samplerunity_Lightmap, uv);
     #endif
 }
 
 float4 SampleDynamicLightmapBicubic(float2 uv){
-    #ifdef SHADER_API_D3D11
-        float width, height;
-        unity_DynamicLightmap.GetDimensions(width, height);
-
-        float4 unity_DynamicLightmap_TexelSize = float4(width, height, 1.0/width, 1.0/height);
-
-        return SampleTexture2DBicubicFilter(TEXTURE2D_PARAM(unity_DynamicLightmap, samplerunity_DynamicLightmap),
-            uv, unity_DynamicLightmap_TexelSize);
+    #ifdef UNITY_SEPARATE_TEXTURE_SAMPLER
+        return SampleLightmapTexBicubic(TEXTURE2D_PARAM(unity_DynamicLightmap, samplerunity_DynamicLightmap), uv);
     #else
         return SAMPLE_TEXTURE2D(unity_DynamicLightmap, samplerunity_DynamicLightmap, uv);
     #endif
 }
 
 float4 SampleDynamicLightmapDirBicubic(float2 uv){
-    #ifdef SHADER_API_D3D11
-        float width, height;
-        unity_DynamicDirectionality.GetDimensions(width, height);
-
-        float4 unity_DynamicDirectionality_TexelSize = float4(width, height, 1.0/width, 1.0/height);
-
-        return SampleTexture2DBicubicFilter(TEXTURE2D_PARAM(unity_DynamicDirectionality, samplerunity_DynamicLightmap),
-            uv, unity_DynamicDirectionality_TexelSize);
+    #ifdef UNITY_SEPARATE_TEXTURE_SAMPLER
+        return SampleLightmapTexBicubic(TEXTURE2D_PARAM(unity_DynamicDirectionality, samplerunity_DynamicLightmap), uv);
     #else
         return SAMPLE_TEXTURE2D(unity_DynamicDirectionality, samplerunity_DynamicLightmap, uv);
     #endif
@@ -111,7 +56,7 @@ float4 SampleDynamicLightmapDirBicubic(float2 uv){
 float shEvaluateDiffuseL1Geomerics(float L0, float3 L1, float3 n)
 {
     // average energy
-    float R0 = L0;
+    float R0 = max(L0, 1e-5);
     
     // avg direction of incoming light
     float3 R1 = 0.5f * L1;
@@ -122,7 +67,7 @@ float shEvaluateDiffuseL1Geomerics(float L0, float3 L1, float3 n)
     // linear angle between normal and direction 0-1
     //float q = 0.5f * (1.0f + dot(R1 / lenR1, n));
     //float q = dot(R1 / lenR1, n) * 0.5 + 0.5;
-    float q = dot(normalize(R1), n) * 0.5 + 0.5;
+    float q = dot(R1 / max(lenR1, 1e-5), n) * 0.5 + 0.5;
     q = saturate(q); // Thanks to ScruffyRuffles for the bug identity.
     
     // power for q
@@ -188,7 +133,7 @@ void BakerySHLightmapAndSpecular(inout half3 lightMap, float2 lightmapUV, inout 
 
         lightMap = L0 + normalWS.x * L1x + normalWS.y * L1y + normalWS.z * L1z;
         float regularLumaSH = dot(lightMap, 1.0);
-        lightMap *= lerp(1.0, lumaSH / regularLumaSH, saturate(regularLumaSH * 16.0));
+        lightMap *= lerp(1.0, lumaSH / max(regularLumaSH, 1e-5), saturate(regularLumaSH * 16.0));
     #else
         lightMap = L0 + normalWS.x * L1x + normalWS.y * L1y + normalWS.z * L1z;
     #endif
@@ -225,7 +170,7 @@ void BakeryMonoSH(inout half3 diffuseColor, inout half3 specularColor, float3 do
         sh = L0 + normalWorld.x * L1x + normalWorld.y * L1y + normalWorld.z * L1z;
         float regularLumaSH = dot(sh, 1);
         //sh *= regularLumaSH < 0.001 ? 1 : (lumaSH / regularLumaSH);
-        sh *= lerp(1, lumaSH / regularLumaSH, saturate(regularLumaSH*16));
+        sh *= lerp(1, lumaSH / max(regularLumaSH, 1e-5), saturate(regularLumaSH*16));
 
         //sh.r = shEvaluateDiffuseL1Geomerics(L0.r, float3(L1x.r, L1y.r, L1z.r), normalWorld);
         //sh.g = shEvaluateDiffuseL1Geomerics(L0.g, float3(L1x.g, L1y.g, L1z.g), normalWorld);

@@ -26,8 +26,7 @@ float3x3 ConstructTBNMatrix(inout v2f i, bool isFrontFace){
 
 void CalculateViewDirection(v2f i, float3x3 tangentToWorld, out float3 viewDir, out float3 tangentViewDir){
     viewDir = normalize(_WorldSpaceCameraPos.xyz - i.worldPos);
-    tangentViewDir = normalize(mul(tangentToWorld, viewDir));
-    tangentViewDir.xy /= (tangentViewDir.z + 0.42);
+    tangentViewDir = mul(tangentToWorld, viewDir);
 }
 
 float SampleBakedOcclusion(float2 lightmapUV, float3 worldPos){
@@ -83,11 +82,10 @@ float SampleBakedOcclusion(float2 lightmapUV, float3 worldPos){
 
 // Modified version of https://github.com/TwoTailsGames/Unity-Built-in-Shaders/blob/master/CGIncludes/UnityCG.cginc#L872
 // Called in the shadowcaster when vertex manipulation is enabled because the offsets are calculated in world space, so we're going world --> clip instead of object --> clip
-float4 UnityClipSpaceShadowCasterWorldPos(float4 worldPos, float3 normal){
+float4 UnityClipSpaceShadowCasterWorldPos(float4 worldPos, float3 wNormal){
     float4 wPos = worldPos;
 
     if (unity_LightShadowBias.z != 0.0){
-        float3 wNormal = UnityObjectToWorldNormal(normal);
         float3 wLight = normalize(UnityWorldSpaceLightDir(wPos.xyz));
 
         // apply normal offset bias (inset position along the normal)
@@ -117,34 +115,37 @@ float FadeShadows (float3 worldPos, float2 lmuv, float atten) {
     return atten;
 }
 
-float3 GetSubsurfaceLight(v2f i, InputData id, inout LightingData ld, float3 lightCol, float3 lightDir, float3 viewDir, float3 indirectLight, float atten){
-    float3 subsurfaceLight = 0;
-    #if defined(BASE_PASS) && !defined(STANDARD_MOBILE) && !defined(STANDARD_LITE)
-        [branch]
-        if (_Subsurface == 1){
-            ld.thickness = pow(1-SampleTexture(_ThicknessMap, i.uv0.xy), _ThicknessMapPower);
-            float3 subsurfaceColor = _ScatterCol * lerp(1, id.baseColor, _ScatterBaseColorTint);
-            float3 vLTLight = lightDir + id.normal * _ScatterDist;
-            float3 fLTDot = pow(saturate(dot(viewDir, -vLTLight)), _ScatterPow) * _ScatterIntensity * 1.0/UNITY_PI; 
-            subsurfaceLight = lerp(1, atten, float(any(_WorldSpaceLightPos0.xyz))) 
-                        * (fLTDot + _ScatterAmbient) * ld.thickness
-                        * (lightCol + indirectLight) * subsurfaceColor; 
-        }
+#if defined(_SUBSURFACE_ON)
+half GetLightFalloff(v2f i, float3 worldPos){
+    #if defined(POINT)
+        unityShadowCoord3 lightCoord = mul(unity_WorldToLight, unityShadowCoord4(worldPos, 1)).xyz;
+        return tex2D(_LightTexture0, dot(lightCoord, lightCoord).rr).r;
+    #elif defined(SPOT)
+        DECLARE_LIGHT_COORD(i, worldPos);
+        return (lightCoord.z > 0) * UnitySpotCookie(lightCoord) * UnitySpotAttenuate(lightCoord.xyz);
+    #elif defined(POINT_COOKIE)
+        DECLARE_LIGHT_COORD(i, worldPos);
+        return tex2D(_LightTextureB0, dot(lightCoord, lightCoord).rr).r * texCUBE(_LightTexture0, lightCoord).w;
+    #elif defined(DIRECTIONAL_COOKIE)
+        DECLARE_LIGHT_COORD(i, worldPos);
+        return tex2D(_LightTexture0, lightCoord).w;
+    #else
+        return 1;
     #endif
-    return subsurfaceLight;   
 }
+#endif
 
 float3 DecodeDirectionalLightmap(float3 color, float4 dirTex, float3 normalWorld, float strength){
     float halfLambert = dot(normalWorld, dirTex.xyz - 0.5) + 0.5;
     halfLambert /= max(1e-4h, dirTex.w);
-    return color * lerp(1, halfLambert, strength);
+    return color * max(0, lerp(1, halfLambert, strength));
 }
 
 float NonlinearSH(float L0, float3 L1, float3 normal) {
-    float R0 = L0;
+    float R0 = max(L0, 1e-5);
     float3 R1 = 0.5f * L1;
     float lenR1 = length(R1);
-    float q = dot(normalize(R1), normal) * 0.5 + 0.5;
+    float q = dot(R1 / max(lenR1, 1e-5), normal) * 0.5 + 0.5;
     q = max(0, q);
     float p = 1.0f + 2.0f * lenR1 / R0;
     float a = (1.0f - lenR1 / R0) / (1.0f + lenR1 / R0);
@@ -159,85 +160,215 @@ float3 ShadeSHNL(float3 normal) {
     return indirect;
 }
 
-float3 GetUnitySH(float3 normal){
+#if defined(_SUBSURFACE_ON)
+static half subsurfaceWrap;
+static half3 subsurfaceWrapTint;
+
+static const half subsurfaceBackWrap = 0.25;
+
+half SubsurfaceL1Scale(half wrap){
+    return 1 - wrap * 0.5;
+}
+
+half SubsurfaceL2Scale(half wrap){
+    return (1 - wrap) * (1 - wrap);
+}
+
+void InitializeSubsurface(v2f i, InputData id, half omr, out half3 tint){
+    half translucency = pow(1 - SampleTexture(_ThicknessMap, i.uv0.xy).r, max(_ThicknessMapPower, 0.01));
+    half3 color = _ScatterCol * lerp(1, id.baseColor.rgb, _ScatterBaseColorTint);
+    tint = color * translucency * omr;
+    #if defined(_ALPHAPREMULTIPLY_ON)
+        tint *= id.alpha;
+    #endif
+    subsurfaceWrap = _WrappingFactor * translucency;
+    subsurfaceWrapTint = color / max(max(color.r, color.g), max(color.b, 0.0001));
+}
+
+float3 TintSubsurfaceWrap(float3 wrapped, float3 plain){
+    return min(wrapped, plain) + max(wrapped - plain, 0) * subsurfaceWrapTint;
+}
+
+float3 WrapSubsurface(float3 plain, float3 L0){
+    return TintSubsurfaceWrap(lerp(L0, plain, SubsurfaceL1Scale(subsurfaceWrap)), plain);
+}
+
+void EvaluateSHSubsurface(float3 normal, float3 L0, float3 L1r, float3 L1g, float3 L1b, out float3 front, out float3 back){
+    float3 l1 = float3(dot(L1r, normal), dot(L1g, normal), dot(L1b, normal));
+    front = WrapSubsurface(L0 + l1, L0);
+    back = L0 - l1 * SubsurfaceL1Scale(subsurfaceBackWrap);
+}
+
+void ShadeSHSubsurface(float3 normal, out float3 front, out float3 back){
     #if defined(BAKERY_SHNONLINEAR)
+        half l1Scale = SubsurfaceL1Scale(subsurfaceWrap);
+        half backL1Scale = SubsurfaceL1Scale(subsurfaceBackWrap);
+        float3 wrapped;
+        wrapped.r = NonlinearSH(unity_SHAr.w, unity_SHAr.xyz * l1Scale, normal);
+        wrapped.g = NonlinearSH(unity_SHAg.w, unity_SHAg.xyz * l1Scale, normal);
+        wrapped.b = NonlinearSH(unity_SHAb.w, unity_SHAb.xyz * l1Scale, normal);
+        front = TintSubsurfaceWrap(wrapped, ShadeSHNL(normal));
+        back.r = NonlinearSH(unity_SHAr.w, unity_SHAr.xyz * backL1Scale, -normal);
+        back.g = NonlinearSH(unity_SHAg.w, unity_SHAg.xyz * backL1Scale, -normal);
+        back.b = NonlinearSH(unity_SHAb.w, unity_SHAb.xyz * backL1Scale, -normal);
+    #else
+        float3 l2Constant = float3(unity_SHBr.z, unity_SHBg.z, unity_SHBb.z) / 3.0;
+        float3 l0 = float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w) + l2Constant;
+        float3 l1 = float3(dot(unity_SHAr.xyz, normal), dot(unity_SHAg.xyz, normal), dot(unity_SHAb.xyz, normal));
+        float3 l2 = SHEvalLinearL2(float4(normal, 1)) - l2Constant;
+        float3 wrapped = l0 + l1 * SubsurfaceL1Scale(subsurfaceWrap) + l2 * SubsurfaceL2Scale(subsurfaceWrap);
+        front = TintSubsurfaceWrap(wrapped, l0 + l1 + l2);
+        back = l0 - l1 * SubsurfaceL1Scale(subsurfaceBackWrap) + l2 * SubsurfaceL2Scale(subsurfaceBackWrap);
+        #ifdef UNITY_COLORSPACE_GAMMA
+            front = LinearToGammaSpace(front);
+            back = LinearToGammaSpace(back);
+        #endif
+    #endif
+}
+#endif
+
+float3 GetUnitySH(float3 normal, out float3 back){
+    back = 0;
+    #if defined(_SUBSURFACE_ON)
+        float3 front;
+        ShadeSHSubsurface(normal, front, back);
+        return max(0, front);
+    #elif defined(BAKERY_SHNONLINEAR)
         return max(0, ShadeSHNL(normal));
     #else
         return max(0, ShadeSH9(float4(normal, 1)));
     #endif
 }
 
-float3 GetSH(v2f i, InputData id, float3 viewDir){
-    [branch]
-    if (_UdonLightVolumeEnabled == 1 && _LightVolumesToggle == 1){
-        #if defined(_WORKFLOW_SPECULAR_ON)
-            LightVolumeSHSpecular(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, lvSpec, id.specular.rgb, 1-id.roughness, id.normal, viewDir, i.normal*_LightVolumeBias, 1);
-        #else
-            LightVolumeSHSpecular(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, lvSpec, id.baseColor, 1-id.roughness, id.metallic, id.normal, viewDir, i.normal*_LightVolumeBias, 1);
-        #endif
-        [branch]
-        if (_LightVolumeStrength < 1){
-            float3 lvSH = LightVolumeEvaluate(id.normal, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b);
-            float3 unitySH = GetUnitySH(id.normal);
-            return lerp(unitySH, lvSH, _LightVolumeStrength);
-        }
-        else {
-            return LightVolumeEvaluate(id.normal, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b);
-        }
-    }
-    else {
-        return GetUnitySH(id.normal);
-    }
+float3 EvaluateLightVolume(float3 normal, out float3 back){
+    back = 0;
+    #if defined(_SUBSURFACE_ON)
+        float3 front;
+        EvaluateSHSubsurface(normal, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, front, back);
+        return front;
+    #else
+        return LightVolumeEvaluate(normal, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b);
+    #endif
 }
 
-float3 GetRealtimeIndirectLighting(v2f i, InputData id, float3 viewDir){
-    float3 indirectCol = 0;
-    #if UNITY_LIGHT_PROBE_PROXY_VOLUME
-        if (unity_ProbeVolumeParams.x == 1){
-            indirectCol = max(0, SHEvalLinearL0L1_SampleProbeVolume(float4(id.normal, 1), i.worldPos));
+#if defined(_SUBSURFACE_ON)
+    static const float lightVolumeShading = 0;
+#else
+    static const float lightVolumeShading = 1;
+#endif
+
+#if defined(_LIGHTVOLUMES_ON)
+float3 GetLightVolumeHighlight(InputData id, float3 viewDir){
+    float3 highlight = 0;
+    [branch]
+    if (_LightVolumeSpecularity == 1){
+        #if defined(_WORKFLOW_SPECULAR_ON)
+            highlight = LightVolumeSpecularDominant(id.specular.rgb, 1-id.roughness, id.normal, viewDir, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b);
+        #else
+            highlight = LightVolumeSpecularDominant(id.baseColor, 1-id.roughness, id.metallic, id.normal, viewDir, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b);
+        #endif
+    }
+    return highlight;
+}
+#endif
+
+float3 GetSH(v2f i, InputData id, float3 viewDir, out float3 back){
+    #if defined(_LIGHTVOLUMES_ON)
+        [branch]
+        if (_UdonLightVolumeEnabled == 1 && _LightVolumesToggle == 1){
+            LightVolumeSH(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, i.normal*_LightVolumeBias, id.normal, lightVolumeShading);
+            lvSpec = GetLightVolumeHighlight(id, viewDir);
+            float3 lvBack;
+            float3 lvSH = EvaluateLightVolume(id.normal, lvBack);
+            [branch]
+            if (_LightVolumeStrength < 1){
+                float3 unityBack;
+                float3 unitySH = GetUnitySH(id.normal, unityBack);
+                back = lerp(unityBack, lvBack, _LightVolumeStrength);
+                return lerp(unitySH, lvSH, _LightVolumeStrength);
+            }
+            else {
+                back = lvBack;
+                return lvSH;
+            }
         }
         else {
-            indirectCol = GetSH(i, id, viewDir);
+            return GetUnitySH(id.normal, back);
         }
     #else
-        indirectCol = GetSH(i, id, viewDir);
+        return GetUnitySH(id.normal, back);
+    #endif
+}
+
+float3 GetRealtimeIndirectLighting(v2f i, InputData id, float3 viewDir, out float3 back){
+    float3 indirectCol = 0;
+    back = 0;
+    #if UNITY_LIGHT_PROBE_PROXY_VOLUME
+        if (unity_ProbeVolumeParams.x == 1){
+            #if defined(_SUBSURFACE_ON)
+                float3 lppvFront = SHEvalLinearL0L1_SampleProbeVolume(float4(id.normal, 1), i.worldPos);
+                float3 lppvBack = SHEvalLinearL0L1_SampleProbeVolume(float4(-id.normal, 1), i.worldPos);
+                float3 l0 = (lppvFront + lppvBack) * 0.5;
+                float3 l1 = (lppvFront - lppvBack) * 0.5;
+                indirectCol = max(0, WrapSubsurface(lppvFront, l0));
+                back = l0 - l1 * SubsurfaceL1Scale(subsurfaceBackWrap);
+            #else
+                indirectCol = max(0, SHEvalLinearL0L1_SampleProbeVolume(float4(id.normal, 1), i.worldPos));
+            #endif
+        }
+        else {
+            indirectCol = GetSH(i, id, viewDir, back);
+        }
+    #else
+        indirectCol = GetSH(i, id, viewDir, back);
     #endif
     return indirectCol;
 }
 
-void GetIndirectLighting(v2f i, InputData id, float3 viewDir, inout float3 indirectCol, inout float3 lmSpec, float3 tangentViewDir, float atten) {
+void GetIndirectLighting(v2f i, InputData id, float3 viewDir, inout float3 indirectCol, inout float3 lmSpec, inout float3 indirectBack, float3 tangentViewDir, float atten) {
     indirectCol = 0;
     lmSpec = 0;
+    indirectBack = 0;
 
     #if defined(BASE_PASS)
         #if defined(LIGHTMAP_ON) || defined(DYNAMICLIGHTMAP_ON)
-            #if defined(_BICUBIC_SAMPLING_ON)
-                indirectCol = DecodeLightmap(SampleLightmapBicubic(i.lightmapUV));
-                #if defined(DIRLIGHTMAP_COMBINED) || defined(BAKERY_MONOSH)
-                    float4 lightmapDir = SampleLightmapDirBicubic(i.lightmapUV);
+            #if defined(LIGHTMAP_ON)
+                #if defined(_BICUBIC_SAMPLING_ON)
+                    indirectCol = DecodeLightmap(SampleLightmapBicubic(i.lightmapUV));
+                    #if defined(DIRLIGHTMAP_COMBINED) || defined(BAKERY_MONOSH)
+                        float4 lightmapDir = SampleLightmapDirBicubic(i.lightmapUV);
+                    #endif
+                #else
+                    indirectCol = DecodeLightmap(UNITY_SAMPLE_TEX2D(unity_Lightmap, i.lightmapUV));
+                    #if defined(DIRLIGHTMAP_COMBINED) || defined(BAKERY_MONOSH)
+                        float4 lightmapDir = UNITY_SAMPLE_TEX2D_SAMPLER(unity_LightmapInd, unity_Lightmap, i.lightmapUV);
+                    #endif
                 #endif
-            #else
-                indirectCol = DecodeLightmap(UNITY_SAMPLE_TEX2D(unity_Lightmap, i.lightmapUV));
-                #if defined(DIRLIGHTMAP_COMBINED) || defined(BAKERY_MONOSH)
-                    float4 lightmapDir = UNITY_SAMPLE_TEX2D_SAMPLER(unity_LightmapInd, unity_Lightmap, i.lightmapUV);
-                #endif
-            #endif
 
-            float bakeryLMSpecRough = id.roughness * id.roughness; // max(0.001, id.roughness); - looks terrible lol
-            #if defined(BAKERY_MONOSH)
-                BakeryMonoSH(indirectCol, lmSpec, lightmapDir, id.normal, viewDir, bakeryLMSpecRough);
-            #elif defined(BAKERY_RNM)
-                BakeryRNMLightmapAndSpecular(indirectCol, i.lightmapUV, lmSpec, id.tsNormal, tangentViewDir, viewDir, bakeryLMSpecRough);
-            #elif defined(BAKERY_SH)
-                BakerySHLightmapAndSpecular(indirectCol, i.lightmapUV, lmSpec, id.normal, viewDir, bakeryLMSpecRough);
-            #else
-                #if defined(DIRLIGHTMAP_COMBINED)
-                    indirectCol = DecodeDirectionalLightmap(indirectCol, lightmapDir, id.normal, 1.5);
+                #if defined(_SUBSURFACE_ON)
+                    indirectBack = indirectCol;
+                    float3 lightmapL0 = indirectCol;
                 #endif
-            #endif
 
-            #if defined(LIGHTMAP_SHADOW_MIXING) && !defined(SHADOWS_SHADOWMASK) && defined(SHADOWS_SCREEN)
-                indirectCol = SubtractMainLightWithRealtimeAttenuationFromLightmap(indirectCol, atten, 0, id.normal);
+                float bakeryLMSpecRough = id.roughness * id.roughness; // max(0.001, id.roughness); - looks terrible lol
+                #if defined(BAKERY_MONOSH)
+                    BakeryMonoSH(indirectCol, lmSpec, lightmapDir, id.normal, viewDir, bakeryLMSpecRough);
+                #elif defined(BAKERY_RNM)
+                    BakeryRNMLightmapAndSpecular(indirectCol, i.lightmapUV, lmSpec, id.tsNormal, tangentViewDir, viewDir, bakeryLMSpecRough);
+                #elif defined(BAKERY_SH)
+                    BakerySHLightmapAndSpecular(indirectCol, i.lightmapUV, lmSpec, id.normal, viewDir, bakeryLMSpecRough);
+                #else
+                    #if defined(DIRLIGHTMAP_COMBINED)
+                        indirectCol = DecodeDirectionalLightmap(indirectCol, lightmapDir, id.normal, 1.5);
+                    #endif
+                #endif
+                #if defined(_SUBSURFACE_ON)
+                    indirectCol = WrapSubsurface(indirectCol, lightmapL0);
+                #endif
+
+                #if defined(LIGHTMAP_SHADOW_MIXING) && !defined(SHADOWS_SHADOWMASK) && defined(SHADOWS_SCREEN)
+                    indirectCol = SubtractMainLightWithRealtimeAttenuationFromLightmap(indirectCol, atten, 0, id.normal);
+                #endif
             #endif
 
             #if defined(DYNAMICLIGHTMAP_ON)
@@ -254,25 +385,39 @@ void GetIndirectLighting(v2f i, InputData id, float3 viewDir, inout float3 indir
                         #else
                             float4 realtimeDirTex = UNITY_SAMPLE_TEX2D_SAMPLER(unity_DynamicDirectionality, unity_DynamicLightmap, i.lightmapUV.zw);
                         #endif
-                        indirectCol += DecodeDirectionalLightmap(realtimeColor, realtimeDirTex, id.normal, 1.5);
+                        float3 realtimeLight = DecodeDirectionalLightmap(realtimeColor, realtimeDirTex, id.normal, 1.5);
                     #else
-                        indirectCol += realtimeColor;
+                        float3 realtimeLight = realtimeColor;
                     #endif
+                    #if defined(_SUBSURFACE_ON)
+                        realtimeLight = WrapSubsurface(realtimeLight, realtimeColor);
+                        indirectBack += realtimeColor;
+                    #endif
+                    indirectCol += realtimeLight;
                 }
             #endif
-            
-            [branch]
-            if (_UdonLightVolumeEnabled == 1 && _AdditiveLightVolumesToggle == 1 && _LightVolumesToggle == 1){
-                #if defined(_WORKFLOW_SPECULAR_ON)
-                    LightVolumeAdditiveSHSpecular(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, lvSpec, id.specular.rgb, 1-id.roughness, id.normal, viewDir, i.normal*_LightVolumeBias, 1);
-                #else
-                    LightVolumeAdditiveSHSpecular(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, lvSpec, id.baseColor, 1-id.roughness, id.metallic, id.normal, viewDir, i.normal*_LightVolumeBias, 1);
-                #endif
-                indirectCol += LightVolumeEvaluate(id.normal, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b) * _AdditiveLightVolumeStrength;
-            }
+
+            #if defined(_LIGHTVOLUMES_ON)
+                [branch]
+                if (_UdonLightVolumeEnabled == 1 && _AdditiveLightVolumesToggle == 1 && _LightVolumesToggle == 1){
+                    LightVolumeAdditiveSH(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, i.normal*_LightVolumeBias, id.normal, 1);
+                    lvSpec = GetLightVolumeHighlight(id, viewDir);
+                    float3 unusedBack;
+                    indirectCol += EvaluateLightVolume(id.normal, unusedBack) * _AdditiveLightVolumeStrength;
+                }
+            #endif
+
+            #if defined(_SUBSURFACE_ON) && defined(_LIGHTVOLUMES_ON)
+                [branch]
+                if (_UdonLightVolumeEnabled == 1 && _LightVolumesToggle == 1 && _ScatterAmbient > 0){
+                    float3 backL0, backL1r, backL1g, backL1b, unusedFront;
+                    LightVolumeSH(i.worldPos, backL0, backL1r, backL1g, backL1b, i.normal*_LightVolumeBias, -id.normal, 1);
+                    EvaluateSHSubsurface(id.normal, backL0, backL1r, backL1g, backL1b, unusedFront, indirectBack);
+                }
+            #endif
 
         #else
-            indirectCol = GetRealtimeIndirectLighting(i, id, viewDir);
+            indirectCol = GetRealtimeIndirectLighting(i, id, viewDir, indirectBack);
         #endif
     #endif
 }
@@ -316,12 +461,13 @@ float3 Shade4PointLightsNoPopIn(
 
 float3 GetVertexLightColor(v2f i, InputData id){
     float3 vLightCol = 0;
-    #if defined(BASE_PASS)
-        if (i.vertexLightOn){
-            vLightCol = Shade4PointLightsNoPopIn(unity_4LightPosX0, unity_4LightPosY0, 
-                unity_4LightPosZ0, unity_LightColor[0].rgb, 
-                unity_LightColor[1].rgb, unity_LightColor[2].rgb, 
-                unity_LightColor[3].rgb, unity_4LightAtten0, 
+    #if defined(BASE_PASS) && !defined(SHADER_API_MOBILE)
+        [branch]
+        if (i.uv5.z > 0.5){
+            vLightCol = Shade4PointLightsNoPopIn(unity_4LightPosX0, unity_4LightPosY0,
+                unity_4LightPosZ0, unity_LightColor[0].rgb,
+                unity_LightColor[1].rgb, unity_LightColor[2].rgb,
+                unity_LightColor[3].rgb, unity_4LightAtten0,
                 i.worldPos, id.normal
             );
         }
@@ -329,43 +475,105 @@ float3 GetVertexLightColor(v2f i, InputData id){
     return vLightCol;
 }
 
-void InitializeLightingData(v2f i, inout InputData id, inout LightingData ld, float3 viewDir, float3 tangentViewDir, float atten){
+#if defined(_SUBSURFACE_ON)
+half3 GetSubsurfaceLight(float3 normal, float3 viewDir, float3 lightDir, half3 lightCol, half atten, half scatterAtten, inout half3 transmitted){
+    float NdotL = dot(normal, lightDir);
+    half wrapped = saturate((NdotL + subsurfaceWrap) / ((1 + subsurfaceWrap) * (1 + subsurfaceWrap)));
+    half lit = min(wrapped, saturate(NdotL));
 
-    #if defined(_WORKFLOW_SPECULAR_ON)
-        float omr = 1.0 - max(max(id.specular.r, id.specular.g), id.specular.b);
-        float3 lightDir = Unity_SafeNormalize(UnityWorldSpaceLightDir(i.worldPos));
-        float NdotL = saturate(dot(id.normal, lightDir));
-        float VNdotL = saturate(dot(id.vNormal, lightDir));
-        ld.specularTint = id.specular.rgb;
-    #else
-        float omr = unity_ColorSpaceDielectricSpec.a - id.metallic * unity_ColorSpaceDielectricSpec.a;
-        float3 lightDir = Unity_SafeNormalize(UnityWorldSpaceLightDir(i.worldPos));
-        float NdotL = saturate(dot(id.normal, lightDir));
-        float VNdotL = saturate(dot(id.vNormal, lightDir));
-        ld.specularTint = lerp(unity_ColorSpaceDielectricSpec.rgb, id.baseColor, id.metallic);
+    half back = saturate((subsurfaceBackWrap - NdotL) / ((1 + subsurfaceBackWrap) * (1 + subsurfaceBackWrap)));
+    half forward = pow(saturate(dot(viewDir, -(lightDir + normal * _ScatterDist))), _ScatterPow) / UNITY_PI;
+    transmitted += lightCol * scatterAtten * lerp(back, forward, _ScatterDirectionality);
+
+    return lightCol * (lit * atten + (wrapped - lit) * scatterAtten * subsurfaceWrapTint);
+}
+
+half3 GetSubsurfaceVertexLights(v2f i, InputData id, float3 viewDir, inout half3 transmitted){
+    half3 diffuse = 0;
+    #if defined(BASE_PASS) && !defined(SHADER_API_MOBILE)
+        [branch]
+        if (i.uv5.z > 0.5){
+            float4 toLightX = unity_4LightPosX0 - i.worldPos.x;
+            float4 toLightY = unity_4LightPosY0 - i.worldPos.y;
+            float4 toLightZ = unity_4LightPosZ0 - i.worldPos.z;
+            float4 lengthSq = max(toLightX * toLightX + toLightY * toLightY + toLightZ * toLightZ, 0.000001);
+            float4 corr = rsqrt(lengthSq);
+            float4 ndotl = (toLightX * id.normal.x + toLightY * id.normal.y + toLightZ * id.normal.z) * corr;
+            float4 vdotl = (toLightX * viewDir.x + toLightY * viewDir.y + toLightZ * viewDir.z) * corr;
+            float4 atten = 1.0 / (1.0 + lengthSq * unity_4LightAtten0);
+            atten = linearstep(float4(0.05,0.05,0.05,0.05), float4(1,1,1,1), atten);
+
+            float4 wrapped = saturate((ndotl + subsurfaceWrap) / ((1 + subsurfaceWrap) * (1 + subsurfaceWrap)));
+            float4 lit = min(wrapped, saturate(ndotl));
+            float4 scattered = wrapped - lit;
+            float4 back = saturate((subsurfaceBackWrap - ndotl) / ((1 + subsurfaceBackWrap) * (1 + subsurfaceBackWrap)));
+            float4 forward = pow(saturate(-vdotl - _ScatterDist * dot(viewDir, id.normal)), _ScatterPow) / UNITY_PI;
+            float4 through = atten * lerp(back, forward, _ScatterDirectionality);
+            [unroll]
+            for (int l = 0; l < 4; l++){
+                diffuse += unity_LightColor[l].rgb * atten[l] * (lit[l] + scattered[l] * subsurfaceWrapTint);
+                transmitted += unity_LightColor[l].rgb * through[l];
+            }
+        }
     #endif
-    ld.isRealtime = any(_WorldSpaceLightPos0.xyz);
-    if (ld.isRealtime)
-        VNdotL = 1;
+    return diffuse;
+}
+#endif
 
-    float3 vLightCol = GetVertexLightColor(i, id);
-    float3 directCol = (_LightColor0 * atten * NdotL) + vLightCol;
+float3 GetSpecularTint(InputData id, out float omr){
+    #if defined(_WORKFLOW_SPECULAR_ON)
+        omr = 1.0 - max(max(id.specular.r, id.specular.g), id.specular.b);
+        return id.specular.rgb;
+    #else
+        omr = unity_ColorSpaceDielectricSpec.a - id.metallic * unity_ColorSpaceDielectricSpec.a;
+        return lerp(unity_ColorSpaceDielectricSpec.rgb, id.baseColor, id.metallic);
+    #endif
+}
+
+void InitializeLightingData(v2f i, inout InputData id, inout LightingData ld, float3 viewDir, float3 tangentViewDir, float atten, half scatterAtten){
+
+    float omr;
+    ld.specularTint = GetSpecularTint(id, omr);
+    float3 lightDir = Unity_SafeNormalize(UnityWorldSpaceLightDir(i.worldPos));
+    float NdotL = saturate(dot(id.normal, lightDir));
+    ld.isRealtime = any(_WorldSpaceLightPos0.xyz);
+    half horizonFade = GetHorizonFade(_WorldSpaceLightPos0.y);
+    half3 lightCol = _LightColor0.rgb * horizonFade;
+    atten = lerp(1, atten, horizonFade);
+    #if defined(BASE_PASS) && defined(LIGHTMAP_ON) && defined(LIGHTMAP_SHADOW_MIXING) && !defined(SHADOWS_SHADOWMASK) && defined(SHADOWS_SCREEN)
+        lightCol = 0;
+        ld.isRealtime = false;
+    #endif
+
+    #if defined(_SUBSURFACE_ON)
+        half3 subsurfaceTint;
+        InitializeSubsurface(i, id, omr, subsurfaceTint);
+        half3 transmitted = 0;
+        float3 vLightCol = GetSubsurfaceVertexLights(i, id, viewDir, transmitted);
+        float3 directCol = GetSubsurfaceLight(id.normal, viewDir, lightDir, lightCol, atten, scatterAtten, transmitted) + vLightCol;
+        ld.highlightLightCol = lightCol * atten * NdotL;
+    #else
+        float3 vLightCol = GetVertexLightColor(i, id);
+        float3 directCol = (lightCol * atten * NdotL) + vLightCol;
+    #endif
     float3 indirectCol = 0;
-    
-    GetIndirectLighting(i, id, viewDir, indirectCol, ld.lmSpec, tangentViewDir, atten);
-    ld.subsurfaceCol = GetSubsurfaceLight(i, id, ld, _LightColor0, lightDir, viewDir, indirectCol, atten);
-    
+    float3 indirectBack = 0;
+
+    GetIndirectLighting(i, id, viewDir, indirectCol, ld.lmSpec, indirectBack, tangentViewDir, atten);
+    #if defined(_SUBSURFACE_ON)
+        ld.subsurfaceCol = subsurfaceTint * (transmitted * _ScatterIntensity + max(0, indirectBack) * _ScatterAmbient);
+    #endif
+
     ld.directCol = directCol;
     ld.indirectCol = indirectCol;
     ld.vLightCol = vLightCol;
     ld.lightDir = lightDir;
     ld.viewDir = viewDir;
     ld.NdotL = NdotL;
-    ld.VNdotL = VNdotL;
     ld.atten = atten;
     ld.omr = omr;
     ld.specularOcclusion = 1;
-    
+
     id.diffuse.rgb = PreMultiplyAlpha(id.diffuse.rgb, id.alpha, ld.omr, id.alpha);
     
 }

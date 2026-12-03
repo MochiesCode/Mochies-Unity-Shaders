@@ -7,9 +7,11 @@
 #include "AutoLight.cginc"
 
 #include "../Common/Utilities.cginc"
+#include "../Common/Fog.cginc"
 #include "../Common/Color.cginc"
 #include "../Common/Sampling.cginc"
 #include "../Common/AudioLink.cginc"
+#include "../Common/LightVolumesEditorVariants.cginc"
 #include "../Common/LightVolumes.cginc"
 
 #if defined(SHADOWS_DEPTH) && !defined(SPOT)
@@ -18,6 +20,14 @@
 
 #define IS_OPAQUE !defined(_ALPHABLEND_ON) && !defined(_ALPHAPREMULTIPLY_ON) && !defined(_ALPHA_ADD_ON) && !defined(_ALPHA_ADD_SOFT_ON) && !defined(_ALPHA_MUL_ON) && !defined(_ALPHA_MULX2_ON)
 #define PBR_ENABLED (defined(_REFLECTIONS_ON) || defined(_SPECULAR_HIGHLIGHTS_ON))
+#define SHADING_ENABLED (defined(_LIGHTING_ON) || defined(_LIGHTING_SIMPLE_ON))
+#define SCREEN_DISTORTION_ENABLED (defined(_DISTORTION_ON) && !defined(SHADER_API_MOBILE))
+#define SOFTENING_ENABLED (defined(_FADING_ON) && (defined(UNITY_PASS_FORWARDBASE) || defined(UNITY_PASS_FORWARDADD)) && !defined(SHADER_API_MOBILE))
+#define EMPTY_ADD_PASS (defined(UNITY_PASS_FORWARDADD) && (!SHADING_ENABLED || defined(_ALPHA_MUL_ON) || defined(_ALPHA_MULX2_ON)))
+#define WORLDPOS_ENABLED (SHADING_ENABLED || defined(_DISTORTION_ON) || PARTICLES_PRO_WORLDPOS)
+#define NORMAL_ENABLED (defined(_LIGHTING_ON) || (defined(_LIGHTING_SIMPLE_ON) && defined(UNITY_PASS_FORWARDADD)) || defined(_DISTORTION_ON) || PARTICLES_PRO_NORMAL)
+
+#include "ParticleHooks.cginc"
 
 MOCHIE_DECLARE_TEX2D_SCREENSPACE(_CameraDepthTexture);
 MOCHIE_DECLARE_TEX2D_SCREENSPACE(_ParticleGrab); float4 _ParticleGrab_TexelSize;
@@ -106,6 +116,10 @@ float _PackedMetallicStrength;
 float _PackedRoughnessStrength;
 float _PackedOcclusionStrength;
 
+#if defined(_FILAMENT_ON)
+    MOCHIE_DECLARE_TEX2D(_DFG);
+    float4 _DFG_TexelSize;
+#endif
 float _ReflectionStrength;
 float _SpecularHighlightStrength;
 int _SharpHighlights;
@@ -132,29 +146,6 @@ float _EmissionMapRotation;
 float _EmissionMapPolarRotation;
 float _EmissionMapPolarSpeed;
 float _EmissionMapPolarRadius;
-float _EmissionLightReactivityMin;
-float _EmissionLightReactivityMax;
-int _EmissionLightReactivity;
-
-// Dissolve
-sampler2D _DissolveNoise;
-float4 _DissolveNoise_ST;
-int _DissolveNoiseUVMode;
-float2 _DissolveNoiseSpeed;
-float _DissolveNoiseRotation;
-float _DissolveNoisePolarRotation;
-float _DissolveNoisePolarSpeed;
-float _DissolveNoisePolarRadius;
-int _Dissolve;
-int _DissolveMode;
-int _DissolveRandomOffset;
-int _DissolveRimBlend;
-float4 _DissolveRimColor;
-float _DissolveRimWidth;
-float _DissolveAgeThreshold;
-float _DissolveAgeThresholdMin;
-float _DissolveAgeThresholdMax;
-float _DissolveAmount;
 
 // Base
 float4 _Color;
@@ -168,6 +159,9 @@ int _FlipbookBlending;
 int _AlphaSource;
 int _TexBlendMode;
 int _Filtering;
+#if defined(_LIGHTING_SIMPLE_ON)
+    int _Culling;
+#endif
 
 // Falloff
 int _Falloff;
@@ -180,10 +174,6 @@ float _MaxRange;
 float _Opacity;
 float _Cutoff;
 float _SoftenStr;
-int _CutoutRim;
-int _CutoutRimBlend;
-float _CutoutRimWidth;
-float4 _CutoutRimColor;
 
 // Pulse
 int _Pulse;
@@ -200,27 +190,6 @@ float _DistortionStr;
 float _DistortionBlend;
 float2 _DistortionSpeed;
 
-// Rim Light
-sampler2D _RimTex;
-float4 _RimTex_ST;
-int _RimLight;
-int _RimBlending;
-float4 _RimColor;
-float _RimStrength;
-float _RimWidth;
-float _RimEdge;
-int _RimTexUVMode;
-float2 _RimTexSpeed;
-float _RimTexRotation;
-float _RimTexPolarRotation;
-float _RimTexPolarSpeed;
-float _RimTexPolarRadius;
-int _RimLifetime;
-float _RimLifetimeMin;
-float _RimLifetimeMax;
-float _RimStartWidth;
-float _RimEndWidth;
-
 // Color manipulation
 float _Hue;
 float _Saturation;
@@ -231,20 +200,6 @@ float _AutoShiftSpeed;
 int _HueMode;
 int _AutoShift;
 int _MonoTint;
-
-// Random hue
-int _RandomHue;
-int _RandomHueMode;
-int _RandomHueMonoTint;
-float _RandomHueMax;
-float _RandomHueMin;
-float _RandomSatMax;
-float _RandomSatMin;
-
-// Outlines
-int _Outlines;
-float4 _OutlineColor;
-float _OutlineThickness;
 
 // AudioLink
 float _AudioLink;
@@ -272,11 +227,6 @@ float _AudioLinkCutoutStrength;
 float _AudioLinkRemapCutoutMin;
 float _AudioLinkRemapCutoutMax;
 
-float _AudioLinkOutlineBand;
-float _AudioLinkOutlineStrength;
-float _AudioLinkRemapOutlineMin;
-float _AudioLinkRemapOutlineMax;
-
 float _AudioLinkEmissionBand;
 float _AudioLinkEmissionStrength;
 float _AudioLinkRemapEmissionMin;
@@ -284,16 +234,22 @@ float _AudioLinkRemapEmissionMax;
 
 // Misc
 float _NaNLmao;
-float3 specularTint;
-float fade;
-float2 panoUV;
-float globalAlpha;
-float falloff;
-float pulse;
-float3 offset;
+static float3 specularTint;
+static float fade;
+static float2 panoUV;
+static float globalAlpha;
+static float falloff;
+static float pulse;
+static float3 offset;
+static float cutoutAlpha;
+static float faceSign = 1;
+
+static float blendNeutral = 0;
+static float blendWeight = 1;
+static float coverage = 1;
 
 struct appdata {
-    float3 vertex : POSITION;
+    float4 vertex : POSITION;
     float3 normal : NORMAL;
     float4 tangent : TANGENT;
     float4 color : COLOR;
@@ -307,22 +263,43 @@ struct appdata {
 struct v2f {
     float4 pos : SV_POSITION;
     float4 uv0 : TEXCOORD0;
-    float animBlend : TEXCOORD1;
-    float4 uvGrab : TEXCOORD2;
-    float falloff : TEXCOORD3;
-    float3 center : TEXCOORD4;
-    float3 vertex : TEXCOORD5;
-    float4 projPos : TEXCOORD6;
-    float pulse : TEXCOORD7;
     float4 color : COLOR;
-    float3 worldPos : TEXCOORD8;
-    float3 normal : TEXCOORD9;
-    float4 tangent : TEXCOORD10;
-    bool vertexLightOn : TEXCOORD11;
-    float4 stableRandom : TEXCOORD12;
-    float agePercent : TEXCOORD13;
-    UNITY_SHADOW_COORDS(14)
-    UNITY_FOG_COORDS(15)
+    #if defined(_FLIPBOOK_BLENDING)
+        float animBlend : TEXCOORD1;
+    #endif
+    #if defined(_DISTORTION_ON)
+        float4 uvGrab : TEXCOORD2;
+    #endif
+    #if defined(_FALLOFF_ON)
+        float falloff : TEXCOORD3;
+    #endif
+    #if SOFTENING_ENABLED
+        float4 projPos : TEXCOORD6;
+    #endif
+    #if defined(_PULSE_ON)
+        float pulse : TEXCOORD7;
+    #endif
+    #if WORLDPOS_ENABLED
+        float3 worldPos : TEXCOORD8;
+    #endif
+    #if NORMAL_ENABLED
+        float3 normal : TEXCOORD9;
+    #endif
+    #if defined(_NORMALMAP_ON)
+        float4 tangent : TEXCOORD10;
+    #endif
+    #if defined(UNITY_PASS_FORWARDBASE) && defined(_LIGHTING_ON)
+        float vertexLights : TEXCOORD5;
+    #endif
+    #if defined(UNITY_PASS_FORWARDBASE) && defined(_LIGHTING_SIMPLE_ON)
+        float3 ambientLight : TEXCOORD5;
+        float3 mainLight : TEXCOORD11;
+    #endif
+    PARTICLES_PRO_V2F
+    #if SHADING_ENABLED
+        UNITY_SHADOW_COORDS(14)
+    #endif
+    MOCHIE_FOG_COORDS(15)
     UNITY_VERTEX_INPUT_INSTANCE_ID
     UNITY_VERTEX_OUTPUT_STEREO
 };
@@ -371,10 +348,21 @@ struct InstanceData {
     float4 stableRandom;
 };
 
+struct ParticleUV {
+    float2 uv;
+    PARTICLES_PRO_UV
+};
+
+#if !defined(PARTICLES_PRO)
+float4 SampleParticleTex(sampler2D tex, ParticleUV p){
+    return tex2D(tex, p.uv);
+}
+#endif
+
 #include "ParticleLighting.cginc"
 #include "ParticleBRDF.cginc"
-#if defined(X_VERSION)
-    #include "ParticleXFeatures.cginc"
+#if defined(PARTICLES_PRO)
+    #include "Assets/Mochie Pro/Particle Shader/ParticleProFeatures.cginc"
 #endif
 #include "ParticleFunctions.cginc"
 #include "UnityStandardParticleInstancing.cginc"

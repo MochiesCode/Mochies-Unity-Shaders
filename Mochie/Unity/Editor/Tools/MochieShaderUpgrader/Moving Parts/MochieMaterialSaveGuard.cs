@@ -6,22 +6,22 @@ using UnityEngine;
 namespace Mochie.ShaderUpgrader
 {
     /// <summary>
-    /// Saving a material writes the current stamp default into it, which would mark an outdated material as up to date without running
-    /// its upgrades. This runs any pending versioned upgrades right before the material is written, while the old stamp is still on disk.
+    /// Runs pending versioned upgrades right before a material is saved, while the old stamp is still on disk
     /// </summary>
     public class MochieMaterialSaveGuard : AssetModificationProcessor
     {
         static string[] OnWillSaveAssets(string[] paths)
         {
             List<string> upgraded = null;
+            var savePaths = new List<string>(paths);
+            var saving = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
 
             foreach(string path in paths)
             {
                 if(!path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                // Already upgraded by UpgradeMaterials, which is saving it now
-                if(VersionedShaderUpgradeInfo.ConsumeUpgradedPendingSave(path))
+                if(MaterialVersionStamp.ConsumePendingSave(path))
                     continue;
 
                 var material = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -30,12 +30,20 @@ namespace Mochie.ShaderUpgrader
 
                 try
                 {
-                    if(MochieShaderMaterialAutoUpgrade.UpgradeMaterial(material, versionedOnly: true))
+                    var touched = new List<Material>();
+                    if(!MochieShaderMaterialAutoUpgrade.UpgradeMaterial(material, versionedOnly: true, upgraded: touched))
+                        continue;
+
+                    MaterialVersionStamp.ConsumePendingSave(path);
+                    if(upgraded == null)
+                        upgraded = new List<string>();
+                    upgraded.Add(material.name);
+
+                    foreach(var other in touched)
                     {
-                        VersionedShaderUpgradeInfo.ConsumeUpgradedPendingSave(path);
-                        if(upgraded == null)
-                            upgraded = new List<string>();
-                        upgraded.Add(material.name);
+                        string otherPath = AssetDatabase.GetAssetPath(other);
+                        if(!string.IsNullOrEmpty(otherPath) && saving.Add(otherPath))
+                            savePaths.Add(otherPath);
                     }
                 }
                 catch(Exception ex)
@@ -48,7 +56,7 @@ namespace Mochie.ShaderUpgrader
             if(upgraded != null)
                 Debug.Log($"[MochieShaderUpgrader] Upgraded {upgraded.Count} outdated material(s) before saving: {string.Join(", ", upgraded)}");
 
-            return paths;
+            return savePaths.ToArray();
         }
     }
 }

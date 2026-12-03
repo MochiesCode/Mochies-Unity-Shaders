@@ -2,16 +2,17 @@
 
 Shader "Mochie/Particles" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 17800
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20000
         
         [Enum(Alpha,0, Premultiplied,1, Additive,2, Soft Additive,3, Multiply,4, Multiply x2,5, Opaque,6)]_BlendMode("", Int) = 1.0
+        [Enum(Unity,0, VRChat,1, AudioLink,2)]_TimeSource("Time Source", Int) = 0
         [HideInInspector]_SrcBlend("__src", Int) = 1
         [HideInInspector]_DstBlend("__dst", Int) = 10
         [Enum(UnityEngine.Rendering.CompareFunction)]_ZTest("ZTest", Int) = 4
         [ToggleUI]_ZWrite("", Int) = 0
         [Enum(UnityEngine.Rendering.CullMode)]_Culling("", Int) = 2
         [ToggleUI]_FlipbookBlending("", Int) = 0
-        [ToggleUI]_LightingToggle("Lighting", Int) = 0
+        [Enum(Off,0, Full,1, Simple,2)]_LightingToggle("Shading", Int) = 0
         [Enum(Base Color,0, Alpha Mask,1)]_AlphaSource("Alpha Source", Int) = 0
 
         _MainTex("", 2D) = "white" {}
@@ -20,7 +21,6 @@ Shader "Mochie/Particles" {
         _MainTexPolarRotation("Rotation", Float) = 0
         _MainTexPolarSpeed("Speed", Float) = 0
         _MainTexPolarRadius("Radius", Float) = 1
-        [ToggleUI]_MainTexTSToggle("Is Texturesheet", Int) = 0
         _AlphaMask("Alpha Mask", 2D) = "white" {}
         [Enum(Default,0, Polar,1, Panosphere,2)]_AlphaMaskUVMode("UV Mode", Int) = 0
         _AlphaMaskSpeed("Speed", Vector) = (0,0,0,0)
@@ -39,11 +39,8 @@ Shader "Mochie/Particles" {
         [HDR]_SecondColor("", Color) = (1,1,1,1)
         _Brightness("", Float) = 1
         _Opacity("", Range(0,1)) = 1
-        [ToggleUI]_CutoutRim("Cutout Rim", Int) = 0
-        _CutoutRimWidth("Cutout Rim Width", Float) = 1
-        [HDR]_CutoutRimColor("Cutout Rim Color", Color) = (1,1,1,1)
-        [Enum(Add,0, Multiply,1)]_CutoutRimBlend("Cutout Rim Blending", Int) = 0
 
+        [Enum(Unity Standard,0, Google Filament,1)]_ShadingModel("Shading Model", Int) = 0
         [Enum(Metallic,0, Packed Metallic,1)]_Workflow("Workflow", Int) = 0
         _NormalMapLighting("Normal Map", 2D) = "bump" {}
         [Enum(Default,0, Polar,1, Panosphere,2)]_NormalMapLightingUVMode("UV Mode", Int) = 0
@@ -52,7 +49,6 @@ Shader "Mochie/Particles" {
         _NormalMapLightingPolarSpeed("Speed", Float) = 0
         _NormalMapLightingPolarRadius("Radius", Float) = 1
         _NormalMapLightingScale("Scale", Float) = 1
-        [ToggleUI]_NormalMapLightingTSToggle("Is Texturesheet", Int) = 0
         _Metallic("Metallic", Range(0,1)) = 0
         _Roughness("Roughness", Range(0,1)) = 1
         _Occlusion("Occlusion", Range(0,1)) = 1
@@ -104,9 +100,6 @@ Shader "Mochie/Particles" {
         _EmissionMapPolarSpeed("Speed", Float) = 0
         _EmissionMapPolarRadius("Radius", Float) = 1
         [HDR]_EmissionColor("Emission Color", Color) = (0,0,0,1)
-        [ToggleUI]_EmissionLightReactivity("Light Reactivity", Int) = 0
-        _EmissionLightReactivityMin("Light Reactivity Min", Float) = 0
-        _EmissionLightReactivityMax("Light Reactivity Max", Float) = 1
 
         _IsCutout("", Int) = 0
         _Cutoff("", Range(0,1)) = 0.5
@@ -130,7 +123,6 @@ Shader "Mochie/Particles" {
         _NormalMapPolarRotation("Rotation", Float) = 0
         _NormalMapPolarSpeed("Speed", Float) = 0
         _NormalMapPolarRadius("Radius", Float) = 1
-        [ToggleUI]_NormalMapTSToggle("Is Texturesheet", Int) = 0
         [ToggleUI]_DistortMainTex("", Int) = 0
         _DistortionStr("", Float) = 0
         _DistortionBlend("", Range(0,1)) = 0.5
@@ -154,62 +146,9 @@ Shader "Mochie/Particles" {
         _AudioLinkRemapMin("", Float) = 0
         _AudioLinkRemapMax("", Float) = 1
 
-        [ToggleUI]_Dissolve("", Int) = 0
-        [Enum(Particle Lifetime,0, Manual,1)]_DissolveMode("Dissolve Mode", Int) = 0
-        _DissolveNoise("Dissolve Noise", 2D) = "white" {}
-        [Enum(Default,0, Polar,1, Panosphere,2)]_DissolveNoiseUVMode("UV Mode", Int) = 0
-        _DissolveNoiseSpeed("Speed", Vector) = (0,0,0,0)
-        _DissolveNoisePolarRotation("Rotation", Float) = 0
-        _DissolveNoisePolarSpeed("Speed", Float) = 0
-        _DissolveNoisePolarRadius("Radius", Float) = 1
-        _DissolveAgeThreshold("Dissolve Age Threshold", Range(0,1)) = 0
-        _DissolveAgeThresholdMin("Dissolve Age Threshold Min", Float) = 0
-        _DissolveAgeThresholdMax("Dissolve Age Threshold Max", Float) = 1
-        _DissolveAmount("Dissolve Amount", Range(0,1)) = 0
-        [ToggleUI]_DissolveRandomOffset("Dissolve Random Offset", Int) = 0
-        [HDR]_DissolveRimColor("Dissolve Rim Color", Color) = (1,1,1,1)
-        _DissolveRimWidth("Dissolve Rim Width", Float) = 0.5
-        [Enum(Add,0, Multiply,1)]_DissolveRimBlend("Dissolve Rim Blend", Int) = 0
-
-        [ToggleUI]_RimLight("Rim Light", Int) = 0
-        _RimTex("Rim Texture", 2D) = "white" {}
-        [Enum(Default,0, Polar,1, Panosphere,2)]_RimTexUVMode("UV Mode", Int) = 0
-        _RimTexSpeed("Speed", Vector) = (0,0,0,0)
-        _RimTexPolarRotation("Rotation", Float) = 0
-        _RimTexPolarSpeed("Speed", Float) = 0
-        _RimTexPolarRadius("Radius", Float) = 1
-        [HDR]_RimColor("Rim Color", Color) = (1,1,1,1)
-        [Enum(Add,0, Sub,1, Mul,2, Mulx2,3, Overlay,4, Screen,5, Lerp,6)]_RimBlending("Rim Blending", Int) = 0
-        _RimStrength("Rim Strength", Range(0,1)) = 1
-        _RimWidth("Rim Width", Range (0,1)) = 0.5
-        _RimStartWidth("Rim Start Width", Range(0,1)) = 1
-        _RimEndWidth("Rim End Width", Range(0,1)) = 0
-        _RimEdge("Rim Edge", Range(0,0.5)) = 0
-        [ToggleUI]_RimLifetime("Rim Lifetime", Int) = 0
-        _RimLifetimeMin("Rim Lifetime Min", Float) = 0
-        _RimLifetimeMax("Rim Lifetime Max", Float) = 0.5
-
-        [ToggleUI]_RandomHue("Random Hue", Int) = 0
-        [Enum(HSV,0, Oklab,1)]_RandomHueMode("Random Hue Mode", Int) = 0
-        [ToggleUI]_RandomHueMonoTint("Mono Tint", Int) = 0
-        _RandomHueMax("Random Hue Max", Float) = 1
-        _RandomHueMin("Random Hue Min", Float) = 0
-        _RandomSatMax("Random Saturation Max", Float) = 1
-        _RandomSatMin("Random Saturation Min", Float) = 0.8
-
-        [ToggleUI]_Outlines("Outlines", Int) = 0
-        [ToggleUI]_OutlineStencilToggle("Outline Stencil Toggle", Int) = 0
-        _OutlineThickness("Outline Thickness", Float) = 1
-        [HDR]_OutlineColor("Color", Color) = (1,1,1,1)
-        [Enum(UnityEngine.Rendering.StencilOp)]_OutlineStencilPass("Outline Stencil Op", Float) = 0
-        [Enum(UnityEngine.Rendering.CompareFunction)]_OutlineStencilCompare("Outline Stencil Comp", Float) = 8
-        [HideInInspector]_OutlineCulling("Outline Culling Mode", Int) = 1
-        
         // Light Volumes
         [ToggleUI]_LightVolumesToggle("Light Volume Toggle", Int) = 1
         _LightVolumeStrength("Light Volume Strength", Range(0,1)) = 1
-        [ToggleUI]_AdditiveLightVolumesToggle("Additive Light Volumes", Int) = 1
-        _AdditiveLightVolumeStrength("Additive Light Volume Strength", Float) = 1
         [ToggleUI]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
         _LightVolumeSpecularityStrength("Light Volume Specularity Strength", Float) = 1
         _LightVolumeBias("Light Volume Bias", Float) = 0
@@ -234,11 +173,6 @@ Shader "Mochie/Particles" {
         _AudioLinkRemapCutoutMin("", Float) = 0
         _AudioLinkRemapCutoutMax("", Float) = 1
 
-        [Enum(Bass,0, Low Mids,1, Upper Mids,2, Highs,3)]_AudioLinkOutlineBand("", Int) = 0
-        _AudioLinkOutlineStrength("", Range(0,1)) = 0
-        _AudioLinkRemapOutlineMin("", Float) = 0
-        _AudioLinkRemapOutlineMax("", Float) = 1
-
         [Enum(Bass,0, Low Mids,1, Upper Mids,2, Highs,3)]_AudioLinkEmissionBand("", Int) = 0
         _AudioLinkEmissionStrength("", Range(0,1)) = 0
         _AudioLinkRemapEmissionMin("", Float) = 0
@@ -251,9 +185,9 @@ Shader "Mochie/Particles" {
         [Enum(UnityEngine.Rendering.CompareFunction)]_StencilCompare("enx", Float) = 8
 
         _QueueOffset("Queue Offset", Int) = 0
-        [HideInInspector]_ZWrite("__zw", Float) = 0
         [HideInInspector]_MaterialResetCheck("Reset", Int) = 0
         [HideInInspector]_NaNLmao("", Float) = 0.0
+        [HideInInspector]_DFG("LUT for Filament SM", 2D) = "white" {}
 
     }
 
@@ -299,7 +233,7 @@ Shader "Mochie/Particles" {
             #pragma shader_feature_local _FLIPBOOK_BLENDING
             #pragma shader_feature_local _FADING_ON
             #pragma shader_feature_local _AUDIOLINK_ON
-            #pragma shader_feature_local _LIGHTING_ON
+            #pragma shader_feature_local _ _LIGHTING_ON _LIGHTING_SIMPLE_ON
             #pragma shader_feature_local _NORMALMAP_ON
             #pragma shader_feature_local _REFLECTIONS_ON
             #pragma shader_feature_local _SPECULAR_HIGHLIGHTS_ON
@@ -309,9 +243,15 @@ Shader "Mochie/Particles" {
             #pragma shader_feature_local _ALPHA_MASK_ON
             #pragma shader_feature_local _EMISSION_ON
             #pragma shader_feature_local _WORKFLOW_PACKED_ON
-            #pragma multi_compile _ SOFTPARTICLES_ON
+            #pragma shader_feature_local _FILAMENT_ON
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
+            #pragma dynamic_branch _ SOFTPARTICLES_ON
             #pragma multi_compile_instancing
             #pragma multi_compile_fwdbase
+            #pragma shader_feature _ MOCHIE_EDITOR_LV_OFF MOCHIE_EDITOR_LV_VOLUMES_ONLY
+            #pragma skip_variants DIRLIGHTMAP_COMBINED DIRLIGHTMAP_SEPARATE
+            #pragma skip_variants DYNAMICLIGHTMAP_ON LIGHTMAP_ON LIGHTMAP_SHADOW_MIXING
+            #pragma dynamic_branch _ FOG_LINEAR FOG_EXP FOG_EXP2
             #pragma instancing_options procedural:vertInstancingSetup
             #include "ParticleDefines.cginc"
             #include "ParticleVert.cginc"
@@ -349,16 +289,21 @@ Shader "Mochie/Particles" {
             #pragma shader_feature_local _FLIPBOOK_BLENDING
             #pragma shader_feature_local _FADING_ON
             #pragma shader_feature_local _AUDIOLINK_ON
-            #pragma shader_feature_local _LIGHTING_ON
+            #pragma shader_feature_local _ _LIGHTING_ON _LIGHTING_SIMPLE_ON
             #pragma shader_feature_local _NORMALMAP_ON
             #pragma shader_feature_local _SPECULAR_HIGHLIGHTS_ON
             #pragma shader_feature_local _METALLIC_MAP_ON
             #pragma shader_feature_local _ROUGHNESS_MAP_ON
             #pragma shader_feature_local _ALPHA_MASK_ON
             #pragma shader_feature_local _WORKFLOW_PACKED_ON
-            #pragma multi_compile _ SOFTPARTICLES_ON
+            #pragma shader_feature_local _FILAMENT_ON
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
+            #pragma dynamic_branch _ SOFTPARTICLES_ON
             #pragma multi_compile_instancing
-            #pragma multi_compile_fwdadd_fullshadows 
+            #pragma multi_compile_fwdadd_fullshadows
+            #pragma skip_variants DIRLIGHTMAP_COMBINED DIRLIGHTMAP_SEPARATE
+            #pragma skip_variants DYNAMICLIGHTMAP_ON LIGHTMAP_ON LIGHTMAP_SHADOW_MIXING
+            #pragma dynamic_branch _ FOG_LINEAR FOG_EXP FOG_EXP2
             #pragma instancing_options procedural:vertInstancingSetup
             #include "ParticleDefines.cginc"
             #include "ParticleVert.cginc"
@@ -392,7 +337,7 @@ Shader "Mochie/Particles" {
             #pragma shader_feature_local _FADING_ON
             #pragma shader_feature_local _AUDIOLINK_ON
             #pragma shader_feature_local _ALPHA_MASK_ON
-            #pragma multi_compile _ SOFTPARTICLES_ON
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
             #pragma multi_compile_instancing
             #pragma multi_compile_shadowcaster
             #pragma instancing_options procedural:vertInstancingSetup

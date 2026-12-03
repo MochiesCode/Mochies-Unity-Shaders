@@ -14,6 +14,9 @@ v2f vert (appdata v){
     o.worldPos = mul(unity_ObjectToWorld, v.vertex);
 
     TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+    #if !(IS_OPAQUE)
+        o.pos = 0;
+    #endif
     return o;
 }
 
@@ -23,9 +26,7 @@ float4 frag (v2f i, UNITY_POSITION(vpos), bool isFrontFace : SV_IsFrontFace) : S
 
     if (_TexCoordSpace == 1){
         float2 worldYZ = Rotate2D(i.worldPos.yz, -90);
-        float2 worldCoordSelect[3] = {i.worldPos.xy, -i.worldPos.xz, worldYZ}; 
-        float2 worldCoords = worldCoordSelect[_TexCoordSpaceSwizzle];
-        i.uv.xy = worldCoords;
+        i.uv.xy = _TexCoordSpaceSwizzle == 0 ? i.worldPos.xy : (_TexCoordSpaceSwizzle == 1 ? -i.worldPos.xz : worldYZ);
     }
     i.uv.xy *= abs(_GlobalTexCoordScale);
 

@@ -16,15 +16,24 @@ namespace Mochie {
         
         public static Texture2D resetIcon = (Texture2D)Resources.Load("ResetIcon", typeof(Texture2D));
         public static Texture2D collapseIcon = (Texture2D)Resources.Load("CollapseIcon", typeof(Texture2D));
+        public static Texture2D packIcon = (Texture2D)Resources.Load("PackIcon", typeof(Texture2D));
         public static Texture2D mochieLogo = (Texture2D)Resources.Load("MochieLogo", typeof(Texture2D));
         public static Texture2D mochieLogoSquare = (Texture2D)Resources.Load("MochieLogoSquare", typeof(Texture2D));
         public static Texture2D mochieLogoPro = (Texture2D)Resources.Load("MochieLogo_Pro", typeof(Texture2D));
         public static Texture2D patIconTex = (Texture2D)Resources.Load("Patreon_Icon", typeof(Texture2D));
         public static Texture2D cheeseIconTex = (Texture2D)Resources.Load("Cheese_Icon", typeof(Texture2D));
         public static GUIContent collapseLabel = new GUIContent(collapseIcon, "Collapse all foldout tabs.");
+        public static GUIContent packLabel = new GUIContent(packIcon, "Pack Textures: packs this tab's separate maps into one texture and switches to the packed workflow.");
         public static GUIContent resetLabel = new GUIContent(resetIcon, "Reset all properties in this tab to their default values.");
         public static GUIContent docsLabel = new GUIContent("Documentation", "Open this shader's documentation in your browser.");
-        public const string docsURL = "https://github.com/MochiesCode/Mochies-Unity-Shaders/wiki";
+        public const string docsURL = "https://docs.mochie.ca/";
+
+        public static string DocsURL(string page, string anchor = null){
+            if (string.IsNullOrEmpty(page))
+                return docsURL;
+            string slug = page.ToLowerInvariant();
+            return docsURL + "#" + (string.IsNullOrEmpty(anchor) ? slug : slug + "--" + anchor);
+        }
 
         public static List<T> FindAssetsByType<T>() where T : UnityEngine.Object {
             List<T> assets = new List<T>();
@@ -62,28 +71,37 @@ namespace Mochie {
             }
         }
 
-        public static bool IsXVersion(Material mat){
-            return mat.shader.name.Contains(" X") || mat.shader.name.Contains(" X ");
+        public static bool IsProVersion(Material mat){
+            return mat.shader.name.Contains(" Pro");
+        }
+
+        public static bool IsWaterPro(Material mat){
+            return mat.shader.name.Contains("Water Pro");
+        }
+
+        public static bool IsWaterMobile(Material mat){
+            return mat.shader.name == "Mochie/Water Mobile";
         }
 
         public static bool IsTessellated(Material mat){
             return mat.shader.name.Contains("(Tessellated)");
         }
 
+        public static bool IsGeometryShader(Material mat){
+            return mat.shader.name.Contains("(Geometry)");
+        }
+
         public static bool IsOutline(Material mat){
             return mat.shader.name.Contains("(Outline)");
         }
 
-        public static bool IsLiteVersion(Material mat){
-            return mat.shader.name.Contains("(Lite)");
-        }
-        
-        public static bool IsNewLiteVersion(Material mat){
-            return mat.shader.name.Contains("Lite");
-        }
-
         public static bool IsMobileVersion(Material mat){
             return mat.shader.name.Contains("Mobile");
+        }
+
+        public static bool IsMobileBuildTarget(){
+            BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
+            return target == BuildTarget.Android || target == BuildTarget.iOS;
         }
 
         public static void FillArray<T>(T[] array, T value){
@@ -116,6 +134,7 @@ namespace Mochie {
 
         public static void ExclusiveToggle(MaterialEditor me, MaterialProperty[] toggles){
             for (int i = 0; i < toggles.Length; i++){
+                TabClipboard.Record(toggles[i]);
                 me.ShaderProperty(toggles[i], toggles[i].displayName);
                 if (toggles[i].floatValue == 1){
                     for (int j = 0; j < toggles.Length; j++){
@@ -126,8 +145,9 @@ namespace Mochie {
             }
         }
         
-        public static void DoHeader(string header){
+        public static Rect DoHeader(string header){
             Rect headerRect = EditorGUILayout.GetControlRect();
+            float right = headerRect.xMax;
             headerRect.x -= 10f;
             GUIStyle formatting = new GUIStyle();
             formatting.fontSize = 24;
@@ -139,6 +159,9 @@ namespace Mochie {
             }
             GUI.Label(headerRect, header, formatting);
             GUILayout.Space(16);
+            Vector2 size = formatting.CalcSize(new GUIContent(header));
+            float x = headerRect.x + size.x + 10f;
+            return new Rect(x, headerRect.y, Mathf.Max(0, right - x), size.y);
         }
 
         public static void DoFooter(string versionLabel, string docsPage = ""){
@@ -162,7 +185,6 @@ namespace Mochie {
                 formatting.normal.textColor = proCol;
                 formatting.hover.textColor = proCol;
             }
-            // Centered on the logo regardless of how long the version string is
             Vector2 versionSize = formatting.CalcSize(new GUIContent(versionLabel));
             Rect versionRect = new Rect(centerX-versionSize.x*0.5f, buttonRect.y-20f, versionSize.x, versionSize.y);
             GUI.Label(versionRect, versionLabel, formatting);
@@ -178,8 +200,26 @@ namespace Mochie {
             Vector2 docsSize = EditorStyles.linkLabel.CalcSize(docsLabel);
             Rect docsRect = new Rect(centerX-docsSize.x*0.5f, buttonRect.y+buttonSize+8f, docsSize.x, docsSize.y);
             if (EditorGUI.LinkButton(docsRect, docsLabel))
-                Application.OpenURL(string.IsNullOrEmpty(docsPage) ? docsURL : docsURL + "/" + docsPage);
+                Application.OpenURL(DocsURL(docsPage));
             GUILayout.Space(90);
+        }
+
+        public static void DoAsyncPreview(MaterialEditor materialEditor, Rect r, GUIStyle background){
+            bool allowAsync = ShaderUtil.allowAsyncCompilation;
+            ShaderUtil.allowAsyncCompilation = true;
+            try {
+                materialEditor.DefaultPreviewGUI(r, background);
+            }
+            finally {
+                ShaderUtil.allowAsyncCompilation = allowAsync;
+            }
+            if (Event.current.type == EventType.Repaint && ShaderUtil.anythingCompiling)
+                materialEditor.Repaint();
+        }
+
+        public static void DoNoPreview(Rect r){
+            if (Event.current.type == EventType.Repaint)
+                EditorGUI.DropShadowLabel(new Rect(r.x, r.y, r.width, 40), "No preview, this draws around the camera");
         }
 
         public static void DisplayError(string message){
@@ -202,7 +242,70 @@ namespace Mochie {
             Space2();
         }
 
+        // Draws a button after the header text while the material needs a Depth Light, and returns the header line left over
+        public static Rect DepthLightButton(Rect header, List<string> features){
+            return features.Count > 0 ? DrawDepthLightButton(header, features) : header;
+        }
+
+        public static Rect DepthLightButton(Rect header){
+            return DrawDepthLightButton(header, null);
+        }
+
+        static Rect DrawDepthLightButton(Rect header, List<string> features){
+            if (IsMobileBuildTarget())
+                return header;
+            float height = EditorGUIUtility.singleLineHeight;
+            var button = new Rect(header.x, header.y + (header.height - height) * 0.5f, 24, height);
+            if (GUI.Button(button, new GUIContent(EditorGUIUtility.IconContent("DirectionalLight Icon").image, Tips.depthLightTip)))
+                PopupWindow.Show(button, new DepthLightPopup(features));
+            return new Rect(button.xMax + 4, header.y, Mathf.Max(0, header.xMax - button.xMax - 4), header.height);
+        }
+
+        class DepthLightPopup : PopupWindowContent {
+
+            const string PrefabGUID = "2f37311c3d0941f0baa1e34ddde96292";
+            readonly List<string> features;
+            float height = 100;
+
+            public DepthLightPopup(List<string> features){
+                this.features = features;
+            }
+
+            public override Vector2 GetWindowSize() => new Vector2(360, height);
+
+            public override void OnGUI(Rect rect){
+                using (new EditorGUILayout.VerticalScope()){
+                    GUILayout.Label("Depth Light", EditorStyles.boldLabel);
+                    GUILayout.Label(features == null ? Tips.depthLightShaderNotice : Tips.depthLightFeaturesNotice, EditorStyles.wordWrappedLabel);
+                    if (features != null){
+                        foreach (string feature in features)
+                            GUILayout.Label("• " + feature);
+                    }
+                    GUILayout.Space(4);
+                    using (new EditorGUILayout.HorizontalScope()){
+                        GUILayout.Label("Found in:", GUILayout.ExpandWidth(false));
+                        if (GUILayout.Button(Tips.depthLightLocation, EditorStyles.linkLabel)){
+                            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(PrefabGUID));
+                            if (prefab != null)
+                                EditorGUIUtility.PingObject(prefab);
+                        }
+                    }
+                }
+                if (Event.current.type == EventType.Repaint){
+                    float drawn = GUILayoutUtility.GetLastRect().yMax + 6;
+                    if (Mathf.Abs(drawn - height) > 0.5f){
+                        height = drawn;
+                        editorWindow.Repaint();
+                    }
+                }
+            }
+        }
+
         public static void DummyProperty(string label, string property){
+            DummyProperty(new GUIContent(label), property);
+        }
+
+        public static void DummyProperty(GUIContent label, string property){
             Rect r = EditorGUILayout.GetControlRect();
             r.x -= 1f;
             GUI.Label(r, label);
@@ -212,6 +315,7 @@ namespace Mochie {
 
         public static void MaskProperty(Material mat, MaterialEditor me, bool display, MaterialProperty mask, MaterialProperty scroll){
             if (display){
+                TabClipboard.Record(mask);
                 me.TexturePropertySingleLine(new GUIContent("Mask Texture"), mask);
                 TextureSOScroll(me, mask, scroll, mask.textureValue);
                 MGUI.Space4();
@@ -548,6 +652,24 @@ namespace Mochie {
             menu.ShowAsContext();
         }
 
+        static void BeginProperty(Rect totalRect, MaterialProperty prop){
+            TabClipboard.Record(prop);
+            MaterialEditor.BeginProperty(totalRect, prop);
+        }
+
+        public static void EnumPopup(MaterialProperty prop, GUIContent label, string[] names, int[] values, int fallbackIndex){
+            Rect r = EditorGUILayout.GetControlRect();
+            BeginProperty(r, prop);
+            int index = Array.IndexOf(values, (int)prop.floatValue);
+            EditorGUI.showMixedValue = prop.hasMixedValue;
+            EditorGUI.BeginChangeCheck();
+            index = EditorGUI.Popup(r, label, index < 0 ? fallbackIndex : index, Array.ConvertAll(names, name => new GUIContent(name)));
+            EditorGUI.showMixedValue = false;
+            if (EditorGUI.EndChangeCheck())
+                prop.floatValue = values[index];
+            MaterialEditor.EndProperty();
+        }
+
         // Regular shader property but the text is bold
         public static void ShaderPropertyBold(MaterialEditor me, MaterialProperty prop, string text){
             ShaderPropertyBold(me, prop, new GUIContent(text));
@@ -557,7 +679,7 @@ namespace Mochie {
             string textStr = text != null ? text.text : "";
             float height = (prop != null && me != null) ? me.GetPropertyHeight(prop, textStr) : EditorGUIUtility.singleLineHeight;
             Rect r = EditorGUILayout.GetControlRect(true, height);
-            if (prop != null) MaterialEditor.BeginProperty(r, prop);
+            if (prop != null) BeginProperty(r, prop);
             if (me != null) me.ShaderProperty(r, prop, " ");
             Rect labelRect = new Rect(r.x, r.y, EditorGUIUtility.labelWidth, EditorGUIUtility.singleLineHeight);
             EditorGUI.LabelField(labelRect, text, EditorStyles.boldLabel);
@@ -581,8 +703,8 @@ namespace Mochie {
             DoCompoundContextMenu(totalRect, copyProp, toggle, slider);
 
             Rect propRect = (Event.current.type == EventType.ContextClick || Event.current.rawType == EventType.ContextClick) ? Rect.zero : totalRect;
-            if (toggle != null) MaterialEditor.BeginProperty(propRect, toggle);
-            if (slider != null) MaterialEditor.BeginProperty(propRect, slider);
+            if (toggle != null) BeginProperty(propRect, toggle);
+            if (slider != null) BeginProperty(propRect, slider);
 
             EditorGUI.BeginChangeCheck();
             var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
@@ -616,8 +738,8 @@ namespace Mochie {
             DoCompoundContextMenu(totalRect, copyProp, toggle, slider);
 
             Rect propRect = (Event.current.type == EventType.ContextClick || Event.current.rawType == EventType.ContextClick) ? Rect.zero : totalRect;
-            if (toggle != null) MaterialEditor.BeginProperty(propRect, toggle);
-            if (slider != null) MaterialEditor.BeginProperty(propRect, slider);
+            if (toggle != null) BeginProperty(propRect, toggle);
+            if (slider != null) BeginProperty(propRect, slider);
 
             EditorGUI.BeginChangeCheck();
             var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
@@ -651,8 +773,8 @@ namespace Mochie {
             DoCompoundContextMenu(totalRect, copyProp, toggle, value);
 
             Rect propRect = (Event.current.type == EventType.ContextClick || Event.current.rawType == EventType.ContextClick) ? Rect.zero : totalRect;
-            if (toggle != null) MaterialEditor.BeginProperty(propRect, toggle);
-            if (value != null) MaterialEditor.BeginProperty(propRect, value);
+            if (toggle != null) BeginProperty(propRect, toggle);
+            if (value != null) BeginProperty(propRect, value);
 
             EditorGUI.BeginChangeCheck();
             var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
@@ -681,6 +803,19 @@ namespace Mochie {
         }
 
         public static void ToggleFloat(MaterialEditor me, GUIContent label, MaterialProperty toggle, MaterialProperty floatProp){
+            ToggleFloat(me, label, toggle, floatProp, false);
+        }
+
+        // Toggle float but the text is bold
+        public static void ToggleFloatBold(MaterialEditor me, string label, MaterialProperty toggle, MaterialProperty floatProp){
+            ToggleFloat(me, new GUIContent(label), toggle, floatProp, true);
+        }
+
+        public static void ToggleFloatBold(MaterialEditor me, GUIContent label, MaterialProperty toggle, MaterialProperty floatProp){
+            ToggleFloat(me, label, toggle, floatProp, true);
+        }
+
+        static void ToggleFloat(MaterialEditor me, GUIContent label, MaterialProperty toggle, MaterialProperty floatProp, bool bold){
             float lw = EditorGUIUtility.labelWidth;
             float indent = lw + 20f;
             Rect totalRect = EditorGUILayout.GetControlRect();
@@ -692,13 +827,15 @@ namespace Mochie {
             DoCompoundContextMenu(totalRect, copyProp, toggle, floatProp);
 
             Rect propRect = (Event.current.type == EventType.ContextClick || Event.current.rawType == EventType.ContextClick) ? Rect.zero : totalRect;
-            if (toggle != null) MaterialEditor.BeginProperty(propRect, toggle);
-            if (floatProp != null) MaterialEditor.BeginProperty(propRect, floatProp);
+            if (toggle != null) BeginProperty(propRect, toggle);
+            if (floatProp != null) BeginProperty(propRect, floatProp);
 
             EditorGUI.BeginChangeCheck();
-            var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
+            var tog = EditorGUI.Toggle(toggleRect, bold ? new GUIContent(" ") : label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
             if (EditorGUI.EndChangeCheck() && toggle != null)
                 toggle.floatValue = tog;
+            if (bold)
+                EditorGUI.LabelField(new Rect(totalRect.x, totalRect.y, lw, totalRect.height), label, EditorStyles.boldLabel);
 
             EditorGUI.BeginChangeCheck();
             EditorGUI.BeginDisabledGroup(toggle != null && toggle.floatValue == 0);
@@ -728,8 +865,8 @@ namespace Mochie {
             DoCompoundContextMenu(totalRect, copyProp, toggle, vec);
 
             Rect propRect = (Event.current.type == EventType.ContextClick || Event.current.rawType == EventType.ContextClick) ? Rect.zero : totalRect;
-            if (toggle != null) MaterialEditor.BeginProperty(propRect, toggle);
-            if (vec != null) MaterialEditor.BeginProperty(propRect, vec);
+            if (toggle != null) BeginProperty(propRect, toggle);
+            if (vec != null) BeginProperty(propRect, vec);
 
             EditorGUI.BeginChangeCheck();
             var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
@@ -737,7 +874,7 @@ namespace Mochie {
                 toggle.floatValue = tog;
 
             Vector4 newVec = vec != null ? vec.vectorValue : Vector4.zero;
-            float fieldWidth = (vecRect.width / 3f) - 2f;
+            float fieldWidth = Mathf.Floor((vecRect.width - 4f) / 3f);
             EditorGUIUtility.labelWidth = 13f;
             EditorGUI.BeginDisabledGroup(toggle != null && toggle.floatValue == 0);
 
@@ -753,6 +890,7 @@ namespace Mochie {
 
             // Z Field
             fieldRect.x += fieldWidth + 2f;
+            fieldRect.width = vecRect.xMax - fieldRect.x;
             newVec.z = EditorGUI.FloatField(fieldRect, "Z", newVec.z);
 
             if (EditorGUI.EndChangeCheck() && vec != null)
@@ -775,7 +913,7 @@ namespace Mochie {
             float toggleWidth = origLabelWidth + 18f;
 
             Rect totalRect = EditorGUILayout.GetControlRect();
-            if (vec != null) MaterialEditor.BeginProperty(totalRect, vec);
+            if (vec != null) BeginProperty(totalRect, vec);
 
             Rect toggleRect = new Rect(totalRect.x, totalRect.y, toggleWidth, totalRect.height);
             Rect vecRect = new Rect(totalRect.x + toggleWidth, totalRect.y, totalRect.width - toggleWidth, totalRect.height);
@@ -786,7 +924,7 @@ namespace Mochie {
                 vec.vectorValue = new Vector4(vec.vectorValue.x, vec.vectorValue.y, vec.vectorValue.z, tog);
 
             Vector4 newVec = vec != null ? vec.vectorValue : Vector4.zero;
-            float fieldWidth = (vecRect.width / 3f) - 2f;
+            float fieldWidth = Mathf.Floor((vecRect.width - 4f) / 3f);
             EditorGUIUtility.labelWidth = 13f;
             EditorGUI.BeginDisabledGroup(toggle == 0);
 
@@ -802,6 +940,7 @@ namespace Mochie {
 
             // Z Field
             fieldRect.x += fieldWidth + 2f;
+            fieldRect.width = vecRect.xMax - fieldRect.x;
             newVec.z = EditorGUI.FloatField(fieldRect, "Z", newVec.z);
 
             if (EditorGUI.EndChangeCheck() && vec != null)
@@ -821,10 +960,10 @@ namespace Mochie {
 
         public static void Vector3Field(MaterialProperty vec, GUIContent label, bool needsIndent){
             Rect totalRect = EditorGUILayout.GetControlRect();
-            if (vec != null) MaterialEditor.BeginProperty(totalRect, vec);
+            if (vec != null) BeginProperty(totalRect, vec);
 
             float origLabelWidth = EditorGUIUtility.labelWidth;
-            float fieldWidth = (totalRect.width - origLabelWidth) / 3f;
+            float fieldWidth = Mathf.Floor((totalRect.width - origLabelWidth - 4f) / 3f);
 
             Rect labelRect = new Rect(totalRect.x, totalRect.y, origLabelWidth, totalRect.height);
             if (needsIndent) {
@@ -833,7 +972,7 @@ namespace Mochie {
             EditorGUI.LabelField(labelRect, label);
 
             Vector4 newVec = vec != null ? vec.vectorValue : Vector4.zero;
-            Rect fieldRect = new Rect(totalRect.x + origLabelWidth, totalRect.y, fieldWidth - 2f, totalRect.height);
+            Rect fieldRect = new Rect(totalRect.x + origLabelWidth, totalRect.y, fieldWidth, totalRect.height);
             EditorGUIUtility.labelWidth = 13f;
 
             EditorGUI.BeginChangeCheck();
@@ -847,6 +986,7 @@ namespace Mochie {
 
             // Z Field
             fieldRect.x += fieldWidth + 2f;
+            fieldRect.width = totalRect.xMax - fieldRect.x;
             newVec.z = EditorGUI.FloatField(fieldRect, "Z", newVec.z);
 
             if (EditorGUI.EndChangeCheck() && vec != null)
@@ -864,16 +1004,16 @@ namespace Mochie {
 
         public static void Vector3FieldRGB(MaterialProperty vec, GUIContent label){
             Rect totalRect = EditorGUILayout.GetControlRect();
-            if (vec != null) MaterialEditor.BeginProperty(totalRect, vec);
+            if (vec != null) BeginProperty(totalRect, vec);
 
             float origLabelWidth = EditorGUIUtility.labelWidth;
-            float fieldWidth = (totalRect.width - origLabelWidth) / 3f;
+            float fieldWidth = Mathf.Floor((totalRect.width - origLabelWidth - 4f) / 3f);
 
             Rect labelRect = new Rect(totalRect.x, totalRect.y, origLabelWidth, totalRect.height);
             EditorGUI.LabelField(labelRect, label);
 
             Vector4 newVec = vec != null ? vec.vectorValue : Vector4.zero;
-            Rect fieldRect = new Rect(totalRect.x + origLabelWidth, totalRect.y, fieldWidth - 2f, totalRect.height);
+            Rect fieldRect = new Rect(totalRect.x + origLabelWidth, totalRect.y, fieldWidth, totalRect.height);
             EditorGUIUtility.labelWidth = 13f;
 
             EditorGUI.BeginChangeCheck();
@@ -887,6 +1027,7 @@ namespace Mochie {
 
             // B Field
             fieldRect.x += fieldWidth + 2f;
+            fieldRect.width = totalRect.xMax - fieldRect.x;
             newVec.z = EditorGUI.FloatField(fieldRect, "B", newVec.z);
 
             if (EditorGUI.EndChangeCheck() && vec != null)
@@ -904,16 +1045,16 @@ namespace Mochie {
 
         public static void Vector2Field(MaterialProperty vec, GUIContent label){
             Rect totalRect = EditorGUILayout.GetControlRect();
-            if (vec != null) MaterialEditor.BeginProperty(totalRect, vec);
+            if (vec != null) BeginProperty(totalRect, vec);
 
             float origLabelWidth = EditorGUIUtility.labelWidth;
-            float fieldWidth = (totalRect.width - origLabelWidth) / 2f;
+            float fieldWidth = Mathf.Floor((totalRect.width - origLabelWidth - 2f) / 2f);
 
             Rect labelRect = new Rect(totalRect.x, totalRect.y, origLabelWidth, totalRect.height);
             EditorGUI.LabelField(labelRect, label);
 
             Vector4 newVec = vec != null ? vec.vectorValue : Vector4.zero;
-            Rect fieldRect = new Rect(totalRect.x + origLabelWidth, totalRect.y, fieldWidth - 2f, totalRect.height);
+            Rect fieldRect = new Rect(totalRect.x + origLabelWidth, totalRect.y, fieldWidth, totalRect.height);
             EditorGUIUtility.labelWidth = 13f;
 
             EditorGUI.BeginChangeCheck();
@@ -923,6 +1064,7 @@ namespace Mochie {
 
             // Y Field
             fieldRect.x += fieldWidth + 2f;
+            fieldRect.width = totalRect.xMax - fieldRect.x;
             newVec.y = EditorGUI.FloatField(fieldRect, "Y", newVec.y);
 
             if (EditorGUI.EndChangeCheck() && vec != null)
@@ -968,8 +1110,8 @@ namespace Mochie {
             DoCompoundContextMenu(totalRect, copyProp, minRange, maxRange);
 
             Rect propRect = (Event.current.type == EventType.ContextClick || Event.current.rawType == EventType.ContextClick) ? Rect.zero : totalRect;
-            if (minRange != null) MaterialEditor.BeginProperty(propRect, minRange);
-            if (maxRange != null) MaterialEditor.BeginProperty(propRect, maxRange);
+            if (minRange != null) BeginProperty(propRect, minRange);
+            if (maxRange != null) BeginProperty(propRect, maxRange);
 
             float lw = EditorGUIUtility.labelWidth;
             Rect labelRect = new Rect(totalRect.x, totalRect.y, lw, totalRect.height);
@@ -1091,11 +1233,13 @@ namespace Mochie {
 
         // Shorthand Scale Offset func with fixed spacing
         public static void TextureSO(MaterialEditor me, MaterialProperty prop){
+            TabClipboard.Record(prop);
             me.TextureScaleOffsetProperty(prop);
         }
 
         // Scale offset property with added scrolling x/y
         public static void TextureSOScroll(MaterialEditor me, MaterialProperty tex, MaterialProperty vec){
+            TabClipboard.Record(tex);
             me.TextureScaleOffsetProperty(tex);
             SpaceN2();
             Vector2Field(vec, "Scrolling");
@@ -1103,6 +1247,7 @@ namespace Mochie {
 
         public static void TextureSOScroll(MaterialEditor me, MaterialProperty tex, MaterialProperty vec, bool shouldDisplay){
             if (shouldDisplay){
+                TabClipboard.Record(tex);
                 me.TextureScaleOffsetProperty(tex);
                 SpaceN2();
                 Vector2Field(vec, "Scrolling");
@@ -1112,6 +1257,7 @@ namespace Mochie {
         // Shorthand Scale Offset func with fixed spacing
         public static void TextureSO(MaterialEditor me, MaterialProperty prop, bool shouldDisplay){
             if (shouldDisplay){
+                TabClipboard.Record(prop);
                 me.TextureScaleOffsetProperty(prop);
             }
         }
@@ -1119,6 +1265,17 @@ namespace Mochie {
         // Shorthand for displaying an error window
         public static void ErrorBox(string message){
             EditorUtility.DisplayDialog("Error", message, "Close");
+        }
+
+        internal const string MessageWindowTitle = "Mochie's Shaders";
+        internal static readonly Vector2 MessageWindowSize = new Vector2(460, 170);
+
+        internal static void ShowMessageWindow(EditorWindow window, Vector2 size, Vector2 maxSize){
+            window.minSize = size;
+            window.maxSize = maxSize;
+            Rect main = EditorGUIUtility.GetMainWindowPosition();
+            window.position = new Rect(main.center - size / 2, size);
+            window.ShowUtility();
         }
 
         public static void PropertyGroup(Action action){
@@ -1170,7 +1327,7 @@ namespace Mochie {
         }
 
         public static void BoldLabel(GUIContent text){
-            EditorGUILayout.LabelField(text);
+            EditorGUILayout.LabelField(text, EditorStyles.boldLabel);
         }
         
         public static void Label(string text){
@@ -1272,7 +1429,7 @@ namespace Mochie {
         public static void EnumDropdown<T>(MaterialProperty prop, GUIContent label) where T : Enum
         {
             Rect r = EditorGUILayout.GetControlRect();
-            if (prop != null) MaterialEditor.BeginProperty(r, prop);
+            if (prop != null) BeginProperty(r, prop);
             EditorGUI.BeginChangeCheck();
 
             int intValue = prop != null ? prop.intValue : 0;
@@ -1353,6 +1510,12 @@ namespace Mochie {
         public static void SetKeyword(Material mat, string keyword, bool state){
             if (state) mat.EnableKeyword(keyword);
             else mat.DisableKeyword(keyword);
+        }
+
+        public static void SetTimeSourceKeywords(Material mat){
+            int timeSource = mat.GetInt("_TimeSource");
+            SetKeyword(mat, "_TIME_VRCHAT_ON", timeSource == 1);
+            SetKeyword(mat, "_TIME_AUDIOLINK_ON", timeSource == 2);
         }
 
         static string[] cheeseList = {

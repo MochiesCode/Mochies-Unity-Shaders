@@ -478,8 +478,10 @@ inline float LV_ShadowEVSMInvRange(float4 moments, float distanceToShadowCenter,
         _UdonPointLightVolumeShadowReceiverParams.y, _UdonPointLightVolumeShadowReceiverParams.z);
 }
 
-// Samples the shared Spot/Area shadow layout. Area retains its legacy reprojection payload.
-inline float LV_PointLightShadow(uint id, float3 worldPos, float3 lightVector, float sqDistanceToLight, float invDistanceToLight, float shadowNearClip, float localSingleShadowTanAngle, float signedShadowInvDepthRange, float shadowIdData, uint shadowId, bool forceCubemapShadow) {
+// Samples a Point, Spot or Area baked shadow. Mochie: one shared function for all three light types, so it's compiled twice (Area, Point/Spot) instead of once per type.
+// Spot lights pick single-slice or cubemap shadows; Point and Area lights always use cubemaps (forceCubemapShadow).
+// Area retains its legacy cubemap inverse depth range in reprojection W (legacyAreaRange); Point/Spot carry it in CustomID.W.
+inline float LV_PointLightShadow(uint id, float3 worldPos, float3 lightVector, float sqDistanceToLight, float invDistanceToLight, float shadowNearClip, float localSingleShadowTanAngle, float signedShadowInvDepthRange, float shadowIdData, uint shadowId, bool forceCubemapShadow, bool legacyAreaRange) {
     uint shadowCubeCount = (uint)_UdonPointLightVolumeShadowCubeCount;
     bool rotateSampleDir = false;
     #if defined(VRCLV_DISABLE_SINGLE_SLICE_SHADOWS)
@@ -506,9 +508,9 @@ inline float LV_PointLightShadow(uint id, float3 worldPos, float3 lightVector, f
     {
         // Area keeps its legacy cubemap inverse depth range in reprojection W; Point/Spot carry it in CustomID.W.
         #ifdef VRCLV_DISABLE_WORLD_SPACE_SHADOWS
-        if (forceCubemapShadow)
+        if (legacyAreaRange)
         #else
-        if (forceCubemapShadow && shadowIdData < 0)
+        if (legacyAreaRange && shadowIdData < 0)
         #endif
         {
             shadowReprojectionData = _UdonPointLightVolumeShadowReprojectionData[id];
@@ -561,7 +563,7 @@ inline float LV_PointLightShadow(uint id, float3 worldPos, float3 lightVector, f
     { // Cubemap shadows
         float3 uvFace = LV_CubemapUvFace(sampleDir);
         shadowUVW = float3(uvFace.xy, shadowId * 6 + (uint)uvFace.z);
-        invDepthRange = forceCubemapShadow ? -shadowReprojectionData.w : receiverInvDepthRange;
+        invDepthRange = legacyAreaRange ? -shadowReprojectionData.w : receiverInvDepthRange;
         hasShadowSample = true;
     }
     #endif
@@ -570,41 +572,6 @@ inline float LV_PointLightShadow(uint id, float3 worldPos, float3 lightVector, f
         attenuation = LV_ShadowEVSMInvRange(LV_SAMPLE_SHADOW(shadowUVW), distanceToShadowCenter, shadowNearClip, invDepthRange);
     }
     return attenuation;
-}
-
-// V3 Point lights are always cubemap shadows and carry inverse depth range in CustomID.W.
-inline float LV_PointLightShadowPackedCube(uint id, float3 worldPos, float3 lightVector, float sqDistanceToLight, float invDistanceToLight, float shadowNearClip, float signedShadowInvDepthRange, float shadowIdData, uint shadowId) {
-    #ifdef VRCLV_DISABLE_CUBEMAP_SHADOWS
-    return 1;
-    #else
-    float4 shadowRotationData = _UdonPointLightVolumeShadowRotationData[id];
-    bool reuseWorldShadowOrigin = signedShadowInvDepthRange < 0;
-    float receiverInvDepthRange = abs(signedShadowInvDepthRange);
-    float lightDistance = sqDistanceToLight * invDistanceToLight;
-    float3 sampleDir = lightVector; // Cubemap lookup is scale-invariant.
-    float distanceToShadowCenter = lightDistance;
-
-    // Local and nondegenerate manager-tagged same-origin shadows reuse the current vector;
-    // all other world shadows reconstruct it from the baked origin.
-    #ifdef VRCLV_DISABLE_WORLD_SPACE_SHADOWS
-    sampleDir = LV_MultiplyVectorByQuaternion(lightVector, shadowRotationData);
-    #else
-    [branch] if (shadowIdData < 0 || (reuseWorldShadowOrigin && sqDistanceToLight > 0.0001)) {
-        sampleDir = LV_MultiplyVectorByQuaternion(lightVector, shadowRotationData);
-    } else { // Distinct world-space bake origin or legacy degenerate same-origin vector
-        float3 bakeDir = _UdonPointLightVolumeShadowReprojectionData[id].xyz - worldPos;
-        float bakeSqLen = dot(bakeDir, bakeDir);
-        [branch] if (bakeSqLen > 0.0001) {
-            distanceToShadowCenter = sqrt(bakeSqLen);
-            sampleDir = LV_MultiplyVectorByQuaternion(bakeDir, shadowRotationData);
-        }
-    }
-    #endif
-
-    float3 uvFace = LV_CubemapUvFace(sampleDir);
-    float3 shadowUVW = float3(uvFace.xy, shadowId * 6 + (uint)uvFace.z);
-    return LV_ShadowEVSMInvRange(LV_SAMPLE_SHADOW(shadowUVW), distanceToShadowCenter, shadowNearClip, receiverInvDepthRange);
-    #endif
 }
 
 // Projects a front-facing quad light into L1 SH using a cheap solid-angle approximation.
@@ -703,7 +670,7 @@ inline float4 LV_AreaLightCookie(float3 localPos, float invDist, float2 size, ui
 // Resolves point-light normal shading and baked shadows. lightVector samples shadows, normalMaskLightDir attenuates by surface normal.
 // Returns false only for a normal-mask rejection before baked-shadow sampling.
 // An exact-zero EVSM result still returns true because shadow sampling already consumed the overdraw budget.
-inline bool LV_PointLightVolumeShadowMask(uint id, float shadowIdData, float shadowInvDepthRange, float3 worldPos, float3 lightVector, float3 normalMaskLightDir, float distSq, float invDist, float3 pointLightShadingNormal, float pointLightShadingBias, bool forceCubemapShadow, bool packedPointCube, out float shadow) {
+inline bool LV_PointLightVolumeShadowMask(uint id, float shadowIdData, float shadowInvDepthRange, float3 worldPos, float3 lightVector, float3 normalMaskLightDir, float distSq, float invDist, float3 pointLightShadingNormal, float pointLightShadingBias, bool forceCubemapShadow, bool legacyAreaRange, out float shadow) {
     float shadowIdAbs = abs(shadowIdData);
     float normalAttenuation = 1;
     [flatten] if (pointLightShadingBias >= 0 && shadowIdAbs < 10000) {
@@ -728,12 +695,8 @@ inline bool LV_PointLightVolumeShadowMask(uint id, float shadowIdData, float sha
             #if !defined(VRCLV_DISABLE_SHADOWS) && (!defined(VRCLV_DISABLE_CUBEMAP_SHADOWS) || !defined(VRCLV_DISABLE_SINGLE_SLICE_SHADOWS))
             [branch] if (shadowVisible > 0 && shadowIdAbs >= 1 && _UdonLightVolumeVersion >= 3) {
                 uint shadowIndex = (uint)shadowIdAbs - 1;
-                if (packedPointCube) {
-                    shadowAttenuation = LV_PointLightShadowPackedCube(id, worldPos, lightVector, distSq, invDist, _UdonPointLightVolumeExtraData[id].w, shadowInvDepthRange, shadowIdData, shadowIndex);
-                } else {
-                    float4 shadowExtraData = _UdonPointLightVolumeExtraData[id];
-                    shadowAttenuation = LV_PointLightShadow(id, worldPos, lightVector, distSq, invDist, shadowExtraData.w, shadowExtraData.y, shadowInvDepthRange, shadowIdData, shadowIndex, forceCubemapShadow);
-                }
+                float4 shadowExtraData = _UdonPointLightVolumeExtraData[id];
+                shadowAttenuation = LV_PointLightShadow(id, worldPos, lightVector, distSq, invDist, shadowExtraData.w, shadowExtraData.y, shadowInvDepthRange, shadowIdData, shadowIndex, forceCubemapShadow, legacyAreaRange);
             }
             #endif
             shadow = lerp(1.0, saturate(normalAttenuation + shadowAttenuation - 1.0), shadingStrength);
@@ -745,6 +708,8 @@ inline bool LV_PointLightVolumeShadowMask(uint id, float shadowIdData, float sha
 // Samples one Point Light Volume. Returns true once the light reaches shadow/contribution evaluation.
 // Range, cone, projected-cookie-bounds and backface rejects do not consume an overdraw slot.
 // Outputs: l0 = RGB irradiance, l1 = SH L1 direction term, lightDirNormal = center direction, specularSpreadSq = visible source size, shadow = normal mask and shadow
+// Mochie: Point and Spot lights share one LV_PointLightVolumeShadowMask call and their LUT and cookie fetches, so that code is compiled once for both.
+// Area lights keep their own branch and call on purpose: sharing it held the Point and Spot values through the Area projection and cookie (8-24 more registers).
 bool LV_PointLightVolumeContribution(uint id, float3 worldPos, float3 pointLightShadingNormal, float pointLightShadingBias, out float3 l0, out float3 l1, out float3 lightDirNormal, out float specularSpreadSq, out float shadow) {
 
     l0 = 0; l1 = 0; lightDirNormal = 0; specularSpreadSq = 0; shadow = 1;
@@ -762,75 +727,97 @@ bool LV_PointLightVolumeContribution(uint id, float3 worldPos, float3 pointLight
         int customId = (int) customID_data.x; // Custom Texture ID
         float4 color = _UdonPointLightVolumeColor[id]; // Color, angle
 
-        #if VRCLV_SPOT_LIGHTS_SUPPORTED && (VRCLV_POINT_LIGHTS_SUPPORTED || VRCLV_AREA_LIGHTS_SUPPORTED)
-        bool nonNegativeLight = pos.w >= 0;
-        #endif
+        // Point light: non-negative pos.w and color.w <= 1.5. Spot light: negative pos.w. Area light: non-negative pos.w and color.w > 1.5
         #if VRCLV_POINT_LIGHTS_SUPPORTED
-        #if VRCLV_SPOT_LIGHTS_SUPPORTED && VRCLV_AREA_LIGHTS_SUPPORTED
-        [branch] if (nonNegativeLight && color.w <= 1.5) // Point light. Non-negative pos.w selects point-light sign, and color.w <= 1.5 excludes area lights
-        #elif VRCLV_SPOT_LIGHTS_SUPPORTED
-        [branch] if (nonNegativeLight) // No Area lights: the position sign alone distinguishes Point and Spot.
-        #elif VRCLV_AREA_LIGHTS_SUPPORTED
-        [branch] if (color.w <= 1.5) // No Spot lights: the color tag alone distinguishes Point and Area.
+            #if VRCLV_SPOT_LIGHTS_SUPPORTED && VRCLV_AREA_LIGHTS_SUPPORTED
+            bool isPoint = pos.w >= 0 && color.w <= 1.5;
+            #elif VRCLV_SPOT_LIGHTS_SUPPORTED
+            bool isPoint = pos.w >= 0; // No Area lights: the position sign alone distinguishes Point and Spot.
+            #elif VRCLV_AREA_LIGHTS_SUPPORTED
+            bool isPoint = color.w <= 1.5; // No Spot lights: the color tag alone distinguishes Point and Area.
+            #else
+            bool isPoint = true;
+            #endif
+        #else
+        bool isPoint = false;
         #endif
-        {
-            float invDist = rsqrt(distSq);
-            float3 lightDir = dir * invDist;
+        #if VRCLV_SPOT_LIGHTS_SUPPORTED
+            #if VRCLV_AREA_LIGHTS_SUPPORTED
+            bool isSpot = !isPoint && pos.w < 0;
+            #else
+            bool isSpot = !isPoint;
+            #endif
+        #else
+        bool isSpot = false;
+        #endif
 
-            bool pointVisible = LV_PointLightVolumeShadowMask(id, customID_data.y, customID_data.w, worldPos, dir, lightDir, distSq, invDist, pointLightShadingNormal, pointLightShadingBias, true, true, shadow);
-            counted = pointVisible;
+        #if VRCLV_AREA_LIGHTS_SUPPORTED
+        [branch] if (!isPoint && !isSpot) { // Area light. Positive pos.w stores width; color.w stores 2 + height
+            float4 areaRotation = _UdonPointLightVolumeDirection[id]; // Rotation
+            float3 lightToWorldPos = worldPos - pos.xyz;
+            float2 areaSize = float2(pos.w, color.w - 2);
+            float3 areaNormal, areaXAxis, areaYAxis;
+            LV_QuaternionAxes(areaRotation, areaXAxis, areaYAxis, areaNormal);
+            float3 areaLocalPos = float3(dot(lightToWorldPos, areaXAxis), dot(lightToWorldPos, areaYAxis), dot(lightToWorldPos, areaNormal));
 
-            // Globally black lights are removed by the manager; skip per-pixel work behind a fully occluding shadow.
-            [branch] if (shadow > 0) {
-                lightDirNormal = lightDir;
-                #ifndef VRCLV_DISABLE_LIGHT_LUTS
-                [branch] if (customId > 0) { // Point light with a baked attenuation LUT
-                    float dirRadius = distSq * pos.w;
-                    uint textureId = (uint) _UdonPointLightVolumeCubeCount * 5 + customId;
-                    float3 att = color.rgb * LV_SAMPLE_POINT(float3(0, sqrt(dirRadius), textureId)).xyz;
-                    l0 = att;
-                    l1 = lightDir;
-                } else
-                #endif
-                { // Analytic point light, optionally tinted by a cubemap cookie
-                    float invLightDist = rsqrt(distSq + pos.w); // Only surviving analytic receivers need finite-source normalization.
-                    float invLightDistSq = invLightDist * invLightDist;
-                    float rangeMask = saturate(1 - distSq * rcp(rangeSq));
-                    float3 att = color.rgb * (rangeMask * rangeMask * pos.w * invLightDistSq);
-                    specularSpreadSq = pos.w * invDist * invDist;
-                    // Unnormalized dir combines the normalized light direction with its finite-source solid-angle coefficient.
-                    l1 = dir * invLightDist;
-                    #ifndef VRCLV_DISABLE_POINT_COOKIES
-                    [branch] if (customId < 0) { // Point light with cubemap cookie. Cubemap ID starts from zero and should not include single texture array slices count
-                        l0 = att * LV_SampleCubemapArray((uint)(-customId - 1), LV_MultiplyVectorByQuaternion(lightDir, _UdonPointLightVolumeDirection[id])).xyz;
-                    } else
+            [branch] if (areaLocalPos.z > 0) { // Receiver is in front of the area emitter plane
+                float3 areaPointLightShadingDir;
+                float sourceSpreadSq = dot(areaSize, areaSize) * (0.25 * rcp(distSq));
+                float4 areaLightSH = LV_ProjectFastQuadLightIrradianceSH(lightToWorldPos, areaLocalPos, distSq, areaXAxis, areaYAxis, areaSize, areaPointLightShadingDir);
+                // Area projection is the expensive evaluation boundary, so later attenuation,
+                // cookie, normal-mask, or shadow rejection still consumes the overdraw slot.
+                counted = true;
+                float areaAttenuation = saturate(1 - distSq * rcp(rangeSq));
+
+                [branch] if (areaLightSH.w > 0 && areaAttenuation > 0) { // Area projection has non-zero solid angle and remains inside its culling range
+                    float invDist = rsqrt(distSq);
+                    float3 cookie = 1;
+                    bool areaVisible = true;
+
+                    #ifndef VRCLV_DISABLE_AREA_COOKIES
+                    [branch] if (customID_data.w != 0) { // V3 textured Area light. V2 leaves W at zero.
+                        uint textureId = (uint)_UdonPointLightVolumeCubeCount * 5 - customId - 1;
+                        // Valid tags are +/-1 or +/-2: sign selects X mirror, magnitude 2 selects Y mirror.
+                        float areaCookieMirror = customID_data.w;
+                        areaLocalPos.xy *= float2(2.0 * saturate(areaCookieMirror) - 1.0, 3.0 - 2.0 * abs(areaCookieMirror));
+                        cookie = LV_AreaLightCookie(areaLocalPos, invDist, areaSize, textureId).rgb;
+                        color.rgb = _UdonPointLightVolumeExtraData[id].rgb;
+                        areaVisible = max(max(cookie.r, cookie.g), cookie.b) > 0;
+                    }
                     #endif
-                    { // Plain analytic point light without custom texture data.
-                        l0 = att;
+
+                    [branch] if (areaVisible) { // Area light is either untextured or has a non-black/non-transparent cookie sample
+                        float3 lightDir = dir * invDist;
+                        // Fold the irradiance factors before the shadow receiver to shorten their live ranges.
+                        float3 areaIrradiance = color.rgb * (areaAttenuation * LV_PI * areaLightSH.w) * cookie;
+
+                        [branch] if (LV_PointLightVolumeShadowMask(id, customID_data.y, 0.0, worldPos, dir, areaPointLightShadingDir, distSq, invDist, pointLightShadingNormal, pointLightShadingBias, true, true, shadow)) {
+                            lightDirNormal = lightDir;
+                            specularSpreadSq = sourceSpreadSq;
+                            l0 = areaIrradiance;
+                            l1 = areaLightSH.xyz;
+                        }
                     }
                 }
             }
         }
-        #if VRCLV_SPOT_LIGHTS_SUPPORTED || VRCLV_AREA_LIGHTS_SUPPORTED
+        #if VRCLV_POINT_LIGHTS_SUPPORTED || VRCLV_SPOT_LIGHTS_SUPPORTED
         else
         #endif
         #endif
-        #if VRCLV_SPOT_LIGHTS_SUPPORTED || VRCLV_AREA_LIGHTS_SUPPORTED
-        { // Non-point light. Split into spot lights and area lights when both are present.
+        #if VRCLV_POINT_LIGHTS_SUPPORTED || VRCLV_SPOT_LIGHTS_SUPPORTED
+        { // Point or Spot light
+            float invDist = rsqrt(distSq);
+            float3 lightDir = dir * invDist;
+            bool reachShadow = true;
+            float angle = color.w;
+            float spotMask = 0;
+            float spotConeFalloff = 0;
+            float2 cookieUv = 0;
+
             #if VRCLV_SPOT_LIGHTS_SUPPORTED
-            #if VRCLV_AREA_LIGHTS_SUPPORTED
-            [branch] if (!nonNegativeLight) // Spot light. Negative pos.w selects spot-light sign, magnitude is source size or LUT inverse range
-            #endif
-            {
-
-                float invDist = rsqrt(distSq);
-                float3 lightDir = dir * invDist;
-                float angle = color.w;
-                float spotMask = 0;
-                float spotConeFalloff = 0;
-                float2 cookieUv = 0;
+            [branch] if (isSpot) { // Spot light. Negative pos.w selects spot-light sign, magnitude is source size or LUT inverse range
                 bool spotVisible = true;
-
                 #ifndef VRCLV_DISABLE_SPOT_COOKIES
                 [branch] if (customId >= 0) // Parametric or LUT spot light. Direction vector and cone falloff are stored directly
                 #endif
@@ -849,102 +836,78 @@ bool LV_PointLightVolumeContribution(uint id, float3 worldPos, float3 pointLight
                     spotVisible = all(abs(cookieUv) <= 1);
                 }
                 #endif
+                // Spot receiver is inside the parametric cone or inside the projected cookie rectangle
+                reachShadow = spotVisible;
+            }
+            #endif
 
-                [branch] if (spotVisible) { // Spot receiver is inside the parametric cone or inside the projected cookie rectangle
-                    // Spot light is not fully culled by surface-normal shading or shadow visibility
-                    bool lightVisible = LV_PointLightVolumeShadowMask(id, customID_data.y, customID_data.w, worldPos, dir, lightDir, distSq, invDist, pointLightShadingNormal, pointLightShadingBias, false, false, shadow);
-                    counted = lightVisible;
-                    // Manager removes globally black lights; this per-pixel branch skips contribution work behind an EVSM shadow.
-                    [branch] if (shadow > 0) {
-                        lightDirNormal = lightDir;
+            // Normal mask and shadow, shared by Point and Spot lights. They count once they reach the mask.
+            [branch] if (reachShadow) {
+                counted = LV_PointLightVolumeShadowMask(id, customID_data.y, customID_data.w, worldPos, dir, lightDir, distSq, invDist, pointLightShadingNormal, pointLightShadingBias, !isSpot, false, shadow);
 
-                        #ifndef VRCLV_DISABLE_LIGHT_LUTS
-                        [branch] if (customId > 0) { // Spot light with Attenuation LUT. LUT already includes cone attenuation
-                            float dirRadius = distSq * -pos.w;
-                            float spot = 1 - saturate(spotMask * rcp(1 - angle));
-                            uint textureId = (uint) _UdonPointLightVolumeCubeCount * 5 + customId - 1;
-                            float3 att = color.rgb * LV_SAMPLE_POINT(float3(sqrt(float2(spot, dirRadius)), textureId)).xyz;
-                            l0 = att;
-                            l1 = lightDir;
-                        } else
-                        #endif
-                        { // Analytic spot light, optionally multiplied by a projected cookie
-                            float3 att = LV_PointLightAttenuation(distSq, -pos.w, color.rgb, rangeSq);
+                // Mochie: Point and Spot lights share their LUT and cookie fetches, so each is compiled once.
+                // Globally black lights are removed by the manager; skip per-pixel work behind a fully occluding shadow.
+                [branch] if (shadow > 0) {
+                    // Mochie: re-derived from pos.w (only Point and Spot lights get here) so isSpot isn't held across the shadow call.
+                    bool spotLight = VRCLV_SPOT_LIGHTS_SUPPORTED && (!VRCLV_POINT_LIGHTS_SUPPORTED || !(pos.w >= 0));
+                    lightDirNormal = lightDir;
+                    #ifndef VRCLV_DISABLE_LIGHT_LUTS
+                    [branch] if (customId > 0) { // Point or Spot light with a baked attenuation LUT. A Spot LUT already includes cone attenuation
+                        float dirRadius = distSq * (spotLight ? -pos.w : pos.w);
+                        float spot = spotLight ? 1 - saturate(spotMask * rcp(1 - angle)) : 0;
+                        uint textureId = (uint) _UdonPointLightVolumeCubeCount * 5 + customId - (spotLight ? 1u : 0u);
+                        float3 att = color.rgb * LV_SAMPLE_POINT(float3(sqrt(float2(spot, dirRadius)), textureId)).xyz;
+                        l0 = att;
+                        l1 = lightDir;
+                    } else
+                    #endif
+                    { // Analytic light, optionally tinted by a cubemap (Point) or projected (Spot) cookie
+                        float3 att;
+                        [branch] if (!spotLight) {
+                            float invLightDist = rsqrt(distSq + pos.w); // Only surviving analytic receivers need finite-source normalization.
+                            float invLightDistSq = invLightDist * invLightDist;
+                            float rangeMask = saturate(1 - distSq * rcp(rangeSq));
+                            att = color.rgb * (rangeMask * rangeMask * pos.w * invLightDistSq);
+                            specularSpreadSq = pos.w * invDist * invDist;
+                            // Unnormalized dir combines the normalized light direction with its finite-source solid-angle coefficient.
+                            l1 = dir * invLightDist;
+                            l0 = att; // Plain analytic point light without custom texture data.
+                        } else {
+                            att = LV_PointLightAttenuation(distSq, -pos.w, color.rgb, rangeSq);
                             specularSpreadSq = -pos.w * invDist * invDist;
-                            float solidAngleFactor;
-                            #ifndef VRCLV_DISABLE_SPOT_COOKIES
-                            [branch] if (customId < 0) { // Textured spot light. Cookie RGB tints the light and alpha masks it
-                                uint textureId = (uint) _UdonPointLightVolumeCubeCount * 5 - customId - 1;
-                                float4 cookie = LV_SAMPLE_POINT(float3(cookieUv * 0.5 + 0.5, textureId));
-                                l0 = att * cookie.rgb * cookie.a;
-                                solidAngleFactor = 1 - saturate(rsqrt(1 + angle * angle));
-                            } else
-                            #endif
-                            { // Plain analytic spot light. Cone falloff is evaluated procedurally
-                                l0 = att * LV_Smoothstep01(saturate(spotMask * spotConeFalloff));
-                                solidAngleFactor = saturate(1 - angle);
-                            }
-                            // Unnormalized dir folds normalization and the finite-source solid-angle factor into one rsqrt.
-                            l1 = dir * rsqrt(distSq - pos.w * solidAngleFactor);
+                            l0 = att * LV_Smoothstep01(saturate(spotMask * spotConeFalloff)); // Plain analytic spot light. Cone falloff is evaluated procedurally
                         }
-                    }
-                }
-            }
-            #if VRCLV_AREA_LIGHTS_SUPPORTED
-            else
-            #endif
-            #endif
-            #if VRCLV_AREA_LIGHTS_SUPPORTED
-            { // Area light. Positive pos.w stores width; color.w stores 2 + height
-                float4 areaRotation = _UdonPointLightVolumeDirection[id]; // Rotation
-                float3 lightToWorldPos = worldPos - pos.xyz;
-                float2 areaSize = float2(pos.w, color.w - 2);
-                float3 areaNormal, areaXAxis, areaYAxis;
-                LV_QuaternionAxes(areaRotation, areaXAxis, areaYAxis, areaNormal);
-                float3 areaLocalPos = float3(dot(lightToWorldPos, areaXAxis), dot(lightToWorldPos, areaYAxis), dot(lightToWorldPos, areaNormal));
-
-                [branch] if (areaLocalPos.z > 0) { // Receiver is in front of the area emitter plane
-                    float3 areaPointLightShadingDir;
-                    float sourceSpreadSq = dot(areaSize, areaSize) * (0.25 * rcp(distSq));
-                    float4 areaLightSH = LV_ProjectFastQuadLightIrradianceSH(lightToWorldPos, areaLocalPos, distSq, areaXAxis, areaYAxis, areaSize, areaPointLightShadingDir);
-                    // Area projection is the expensive evaluation boundary, so later attenuation,
-                    // cookie, normal-mask, or shadow rejection still consumes the overdraw slot.
-                    counted = true;
-                    float areaAttenuation = saturate(1 - distSq * rcp(rangeSq));
-
-                    [branch] if (areaLightSH.w > 0 && areaAttenuation > 0) { // Area projection has non-zero solid angle and remains inside its culling range
-                        float invDist = rsqrt(distSq);
-                        float3 cookie = 1;
-                        bool areaVisible = true;
-
-                        #ifndef VRCLV_DISABLE_AREA_COOKIES
-                        [branch] if (customID_data.w != 0) { // V3 textured Area light. V2 leaves W at zero.
-                            uint textureId = (uint)_UdonPointLightVolumeCubeCount * 5 - customId - 1;
-                            // Valid tags are +/-1 or +/-2: sign selects X mirror, magnitude 2 selects Y mirror.
-                            float areaCookieMirror = customID_data.w;
-                            areaLocalPos.xy *= float2(2.0 * saturate(areaCookieMirror) - 1.0, 3.0 - 2.0 * abs(areaCookieMirror));
-                            cookie = LV_AreaLightCookie(areaLocalPos, invDist, areaSize, textureId).rgb;
-                            color.rgb = _UdonPointLightVolumeExtraData[id].rgb;
-                            areaVisible = max(max(cookie.r, cookie.g), cookie.b) > 0;
+                        float solidAngleFactor = saturate(1 - angle);
+                        #if !defined(VRCLV_DISABLE_POINT_COOKIES) || !defined(VRCLV_DISABLE_SPOT_COOKIES)
+                        #ifndef VRCLV_DISABLE_POINT_COOKIES
+                        bool pointCookies = true;
+                        #else
+                        bool pointCookies = false;
+                        #endif
+                        #ifndef VRCLV_DISABLE_SPOT_COOKIES
+                        bool spotCookies = true;
+                        #else
+                        bool spotCookies = false;
+                        #endif
+                        [branch] if (customId < 0 && (spotLight ? spotCookies : pointCookies)) {
+                            // Point: cubemap cookie, its ID starts from zero and doesn't include single texture array slices count.
+                            // Spot: cookie RGB tints the light and alpha masks it
+                            float3 cookieUVW;
+                            [flatten] if (!spotLight) {
+                                cookieUVW = LV_CubemapUvFace(LV_MultiplyVectorByQuaternion(lightDir, _UdonPointLightVolumeDirection[id])) + float3(0, 0, (uint)(-customId - 1) * 6);
+                            } else {
+                                cookieUVW = float3(cookieUv * 0.5 + 0.5, (uint) _UdonPointLightVolumeCubeCount * 5 - customId - 1);
+                            }
+                            float4 cookie = LV_SAMPLE_POINT(cookieUVW);
+                            l0 = !spotLight ? att * cookie.xyz : att * cookie.rgb * cookie.a;
+                            solidAngleFactor = 1 - saturate(rsqrt(1 + angle * angle));
                         }
                         #endif
-
-                        [branch] if (areaVisible) { // Area light is either untextured or has a non-black/non-transparent cookie sample
-                            float3 lightDir = dir * invDist;
-                            // Fold the irradiance factors before the shadow receiver to shorten their live ranges.
-                            float3 areaIrradiance = color.rgb * (areaAttenuation * LV_PI * areaLightSH.w) * cookie;
-
-                            [branch] if (LV_PointLightVolumeShadowMask(id, customID_data.y, 0.0, worldPos, dir, areaPointLightShadingDir, distSq, invDist, pointLightShadingNormal, pointLightShadingBias, true, false, shadow)) {
-                                lightDirNormal = lightDir;
-                                specularSpreadSq = sourceSpreadSq;
-                                l0 = areaIrradiance;
-                                l1 = areaLightSH.xyz;
-                            }
-                        }
+                        // Unnormalized dir folds normalization and the finite-source solid-angle factor into one rsqrt.
+                        [flatten] if (spotLight) l1 = dir * rsqrt(distSq - pos.w * solidAngleFactor);
                     }
                 }
             }
-            #endif
         }
         #endif
     }

@@ -7,6 +7,7 @@ ShaderImporter:
   - _RGBSubPixelTex: {fileID: 2800000, guid: 1ea3ebe97bde63a489b073b9cdd90671, type: 3}
   - _SpecGlossMap: {instanceID: 0}
   - _texcoord2: {instanceID: 0}
+  - _DFG: {fileID: 2800000, guid: a10c95bc318a7a444b0ea3229dd64b50, type: 3}
   nonModifiableTextures: []
   userData: 
   assetBundleName: 

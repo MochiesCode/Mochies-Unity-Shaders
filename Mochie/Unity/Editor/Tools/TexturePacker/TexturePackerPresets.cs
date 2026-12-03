@@ -10,13 +10,12 @@ namespace Mochie {
     enum PackerSampling {Bilinear, Point}
     enum PackerFormat {PNG, TGA}
 
-    // One channel of the Texture Packer window's output: where its value comes from and how it's adjusted
     [Serializable]
     class PackerChannel {
         public string name = "";
         public Texture texture;
         public PackerSource source;
-        public float fill;              // Written when there's no texture
+        public float fill;
         public bool invert;
         public float brightness = 1f;
         public float contrast = 1f;
@@ -51,7 +50,6 @@ namespace Mochie {
             sampling = PackerSampling.Bilinear;
         }
 
-        // Takes the texture and everything about how it's read, but keeps this channel's name and fill value
         public void CopySource(PackerChannel other){
             texture = other.texture;
             source = other.source;
@@ -65,11 +63,10 @@ namespace Mochie {
         }
     }
 
-    // A packing format: what each channel holds, plus the output settings that go with it
     [Serializable]
     class PackerPreset {
         public string name;
-        public string suffix;           // Added to the default file name
+        public string suffix;
         public bool sRGB;
         public bool includeAlpha;
         public PackerChannel[] channels;
@@ -102,9 +99,8 @@ namespace Mochie {
                 new PackerChannel("Occlusion", 1f),
                 new PackerChannel("Roughness", 1f),
                 new PackerChannel("Metallic", 0f),
-                new PackerChannel("Height", 0.5f)
+                new PackerChannel("Height", 1f)
             ),
-            // Uber's Packed masking mode, where white is full effect (GGX for Specular Blend)
             new PackerPreset("Uber Packed Mask 1", "_Mask1", false, false,
                 new PackerChannel("Reflections", 1f),
                 new PackerChannel("Specular", 1f),
@@ -177,7 +173,6 @@ namespace Mochie {
             return BuiltIn.FirstOrDefault(p => p.name == name) ?? LoadUser().FirstOrDefault(p => p.name == name);
         }
 
-        // User presets are kept in EditorPrefs, so they're shared by every project on this computer
         public static List<PackerPreset> LoadUser(){
             string json = EditorPrefs.GetString(PrefsKey, "");
             if (string.IsNullOrEmpty(json))
@@ -197,7 +192,6 @@ namespace Mochie {
             EditorPrefs.SetString(PrefsKey, JsonUtility.ToJson(new PackerPresetList { presets = presets }));
         }
 
-        // Words that name each kind of map in texture names. The first word is the channel name presets use.
         static readonly string[][] MapWords = {
             new[]{"occlusion", "ao", "occ", "ambientocclusion"},
             new[]{"roughness", "rough", "rgh"},
@@ -206,7 +200,6 @@ namespace Mochie {
             new[]{"height", "heightmap", "disp", "displacement", "parallax"}
         };
 
-        // How well two channel names match: 2 = the same map, 1 = roughness and smoothness (the same map inverted), 0 = no match
         public static int MatchChannel(string from, string to){
             string a = Compact(from);
             string b = Compact(to);
@@ -217,8 +210,6 @@ namespace Mochie {
             return GetOpposite(a) == b ? 1 : 0;
         }
 
-        // How well a texture's name fits a channel: 2 = it's named after the channel's map ("Rock_AO" for Occlusion),
-        // 1 = it's named after the opposite map (roughness for smoothness and the reverse), 0 = no match
         public static int MatchTexture(string textureName, string channelName){
             string key = Compact(channelName);
             if (key.Length == 0)
@@ -232,15 +223,12 @@ namespace Mochie {
             return 0;
         }
 
-        // The shared start of the texture names ("Rock_AO" and "Rock_Roughness" give "Rock"), or the first name
-        // without its map word ("Rock_AO" gives "Rock")
         public static string GetBaseName(IEnumerable<string> textureNames){
             List<string> names = textureNames.Distinct().ToList();
             if (names.Count == 0)
                 return "Texture";
             if (names.Count > 1){
                 string prefix = names.Aggregate(CommonPrefix);
-                // Cut back to the last word boundary so "Rock_AO" and "Rock_Albedo" don't give "Rock_A"
                 while (prefix.Length > 0 && names.Any(n => !IsWordBoundary(n, prefix.Length)))
                     prefix = prefix.Substring(0, prefix.Length - 1);
                 prefix = prefix.TrimEnd('_', '-', ' ', '.');
@@ -261,7 +249,6 @@ namespace Mochie {
             return a.Substring(0, length);
         }
 
-        // True if a word ends at index in name: at a separator, the end, or a camelCase hump
         static bool IsWordBoundary(string name, int index){
             if (index <= 0 || index >= name.Length)
                 return true;
@@ -282,8 +269,6 @@ namespace Mochie {
             return MapWords.FirstOrDefault(group => group.Contains(key)) ?? new[]{key};
         }
 
-        // Splits a texture name into lowercase words, plus each pair of neighbors joined so two-word names like
-        // "Detail Mask" match. "T_RockAO_DetailMask" gives t, rock, ao, detail, mask, trock, rockao, aodetail, detailmask.
         static List<string> GetWords(string name){
             List<string> words = new List<string>();
             StringBuilder word = new StringBuilder();

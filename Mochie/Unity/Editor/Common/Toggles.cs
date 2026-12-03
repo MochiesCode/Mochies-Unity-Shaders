@@ -30,6 +30,29 @@ namespace Mochie {
             }
         }
 
+        string docsPage;
+        Dictionary<string, string> docsAnchors;
+
+        public Toggles(string[] s, int defaultOffset, string docsPage, Dictionary<string, string> docsAnchors = null) : this(s, defaultOffset){
+            this.docsPage = docsPage;
+            this.docsAnchors = docsAnchors;
+        }
+
+        public string GetDocsURL(string header){
+            if (string.IsNullOrEmpty(docsPage))
+                return null;
+            if (docsAnchors == null || !docsAnchors.TryGetValue(header, out string anchor)){
+                anchor = "";
+                foreach (char c in header.Trim().ToLowerInvariant()){
+                    if (char.IsLetterOrDigit(c) || c == '-')
+                        anchor += c;
+                    else if (c == ' ')
+                        anchor += '-';
+                }
+            }
+            return MGUI.DocsURL(docsPage, anchor);
+        }
+
         public bool GetState(int index){ 
             return toggles[index]; 
         }
@@ -47,7 +70,6 @@ namespace Mochie {
             return i >= 0 && toggles[i];
         }
 
-        // Eased 0-1 open amount of a foldout, sliding toward its current state
         public float GetFade(int index){
             AnimBool fade = fades[index];
             if (fade == null){
@@ -58,19 +80,14 @@ namespace Mochie {
                 layoutFades[index] = fade.faded;
             }
             if (fade.target != toggles[index]){
-                // States only change from clicks in the inspector, so that's the window to repaint while it slides
                 animWindow = EditorWindow.focusedWindow;
                 fade.target = toggles[index];
             }
-            // The fade changes the layout, so it can only be sampled on Layout. Reading it live lets the
-            // events after Layout build different groups than Layout did, and controls jump for a frame.
             if (Event.current.type == EventType.Layout)
                 layoutFades[index] = fade.faded;
             return layoutFades[index];
         }
 
-        // OnGUI can also run outside a window's own repaint (UI Toolkit tooltips), so repaint the window directly
-        // from the animation's update instead of calling HandleUtility.Repaint() during OnGUI
         void RepaintWindow(){
             if (animWindow != null)
                 animWindow.Repaint();

@@ -12,40 +12,71 @@ v2f vert (appdata v){
     UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 
     float3 worldPos = mul(unity_ObjectToWorld, v.vertex);
-    #if defined(_VERTEX_MANIPULATION_ON)
-        worldPos = GetVertexManipulation(v, o);
+    float3 worldNormal = UnityObjectToWorldNormal(v.normal);
+    float3 worldTangent = UnityObjectToWorldDir(v.tangent.xyz);
+    #if VERTEX_MANIPULATION_ENABLED && !defined(META_PASS)
+        bool manipulated = _VertexManipulationToggle == 1;
+        [branch]
+        if (manipulated)
+            worldPos = GetVertexManipulation(v, o, worldNormal, worldTangent);
     #endif
 
     #if defined(META_PASS)
         o.pos = UnityMetaVertexPosition(v.vertex, v.uv1.xy, v.uv2.xy, unity_LightmapST, unity_DynamicLightmapST);
     #elif defined(SHADOWCASTER_PASS)
-        #if defined(_VERTEX_MANIPULATION_ON)
-            o.pos = UnityClipSpaceShadowCasterWorldPos(float4(worldPos, v.vertex.w), v.normal);
-            o.pos = UnityApplyLinearShadowBias(o.pos);
+        #if VERTEX_MANIPULATION_ENABLED
+            [branch]
+            if (manipulated){
+                o.pos = UnityClipSpaceShadowCasterWorldPos(float4(worldPos, v.vertex.w), worldNormal);
+                o.pos = UnityApplyLinearShadowBias(o.pos);
+            }
+            else {
+                TRANSFER_SHADOW_CASTER_NORMALOFFSET(o);
+            }
         #else
             TRANSFER_SHADOW_CASTER_NORMALOFFSET(o);
         #endif
+        #if defined(_MATERIAL_DEBUG_ON)
+            if (_DebugFlags != 0)
+                o.pos = 0;
+        #endif
     #else
-        #if defined(_VERTEX_MANIPULATION_ON)
-            o.pos = UnityWorldToClipPos(float4(worldPos, v.vertex.w));
+        #if VERTEX_MANIPULATION_ENABLED
+            if (manipulated)
+                o.pos = UnityWorldToClipPos(float4(worldPos, v.vertex.w));
+            else
+                o.pos = UnityObjectToClipPos(v.vertex);
         #else
             o.pos = UnityObjectToClipPos(v.vertex);
         #endif
+        #if defined(ADD_PASS) && defined(_MATERIAL_DEBUG_ON)
+            if (_DebugFlags != 0 && (_DebugFlags & ((1 << 9) | (1 << 10) | (1 << 12))) == 0)
+                o.pos = 0;
+        #endif
     #endif
-    
+
     o.worldPos = worldPos;
-    o.normal = UnityObjectToWorldNormal(v.normal);
-    o.tangent.xyz = UnityObjectToWorldDir(v.tangent.xyz);
+    o.normal = worldNormal;
+    o.tangent.xyz = worldTangent;
     o.tangent.w = v.tangent.w;
     o.color = v.color;
-    #if defined(_VERTEX_MANIPULATION_ON)
-        o.localPos = mul(unity_WorldToObject, worldPos);
+    o.localNorm = v.normal;
+    #if VERTEX_MANIPULATION_ENABLED && !defined(META_PASS)
+        if (manipulated){
+            o.localPos = mul(unity_WorldToObject, float4(worldPos, 1)).xyz;
+            o.localNorm = normalize(mul(worldNormal, (float3x3)unity_ObjectToWorld));
+        }
+        else
+            o.localPos = v.vertex;
     #else
         o.localPos = v.vertex;
     #endif
-    o.localNorm = v.normal;
     
     InitializeUVs(v, o);
+
+    #if defined(BASE_PASS) && defined(VERTEXLIGHT_ON) && !defined(SHADER_API_MOBILE)
+        o.uv5.z = 1;
+    #endif
 
     #if defined(META_PASS)
         #ifdef EDITOR_VISUALIZATION
@@ -60,12 +91,6 @@ v2f vert (appdata v){
             }
         #endif
     #else
-        #if defined(BASE_PASS)
-            o.vertexLightOn = false;
-            #if defined(VERTEXLIGHT_ON)
-                o.vertexLightOn = true;
-            #endif
-        #endif
         #if !defined(SHADOWCASTER_PASS)
             UNITY_TRANSFER_SHADOW(o, v.uv1);
         #endif

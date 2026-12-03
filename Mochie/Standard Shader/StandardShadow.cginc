@@ -17,7 +17,6 @@ float ShadowGetOneMinusReflectivity(v2f i){
 
     #if defined(_DETAIL_METALLIC_ON) || defined(_WORKFLOW_DETAIL_PACKED_ON)
         float detailMask = detailMask = _DetailMask.Sample(sampler_DefaultSampler, i.uv1.xy)[_DetailMaskChannel];
-        // Same precedence and blending as InitializeInputData: the packed detail workflow wins over separate maps
         #if defined(_WORKFLOW_DETAIL_PACKED_ON)
             float4 detailPackedMap = SampleDetailPackedMap(i.uv0.zw);
             float detailMetallic = detailPackedMap[_DetailMetallicChannel];
@@ -33,15 +32,25 @@ float ShadowGetOneMinusReflectivity(v2f i){
 }
 
 // Not using LOD_FADE_CROSSFADE option as it's a multi_compile and severely bloats variant count
-float4 frag (v2f i, UNITY_POSITION(vpos), bool isFrontFace : SV_IsFrontFace) : SV_Target {
-
-    if (_MaterialDebugMode == 1 && _DebugFlags != 0){
-        discard;
-    }
+#if defined(_PARALLAX_ON)
+float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace, out float depth : SV_PARALLAX_DEPTH) : SV_Target {
+#else
+float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
+#endif
 
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
     InitializeDefaultSampler(defaultSampler, defaultDetailSampler);
+    #if defined(_PARALLAX_ON)
+        i.normal = normalize(i.normal);
+        float3 viewDir = GetParallaxViewDir(i.worldPos);
+        #if WETNESS_ENABLED
+            wetness = GetWetness(i.worldPos, i.normal);
+        #endif
+        float rayDistance = ApplyParallaxHeight(i, viewDir, isFrontFace);
+        depth = GetParallaxDepth(i.pos.z, i.worldPos, viewDir, rayDistance);
+    #endif
+    InitializeStochasticSampling(i);
 
     worldVertexPos = i.worldPos;
     worldVertexNormal = i.normal;
@@ -50,7 +59,6 @@ float4 frag (v2f i, UNITY_POSITION(vpos), bool isFrontFace : SV_IsFrontFace) : S
 
     float alpha = SampleBaseColor(i.uv0.xy, i.uv4.zw, i.color.a).a;
     #if defined(_ALPHATEST_ON)
-        // CutoutAlpha already remaps _Cutoff to 0.5, same edge the main pass gets from alpha to coverage
         clip(alpha - 0.5);
     #endif
     #if defined(_ALPHABLEND_ON) || defined(_ALPHAPREMULTIPLY_ON)
@@ -64,7 +72,7 @@ float4 frag (v2f i, UNITY_POSITION(vpos), bool isFrontFace : SV_IsFrontFace) : S
             #define _LOD_FADE_ON_ALPHA
             alpha *= unity_LODFade.y;
         #endif
-        float alphaRef = tex3D(_DitherMaskLOD, float3(vpos.xy*0.25,alpha*0.9375)).a;
+        float alphaRef = tex3D(_DitherMaskLOD, float3(i.pos.xy*0.25,alpha*0.9375)).a;
         clip (alphaRef - 0.01);
     #endif
 
@@ -72,7 +80,7 @@ float4 frag (v2f i, UNITY_POSITION(vpos), bool isFrontFace : SV_IsFrontFace) : S
         #if defined(_LOD_FADE_ON_ALPHA)
             #undef _LOD_FADE_ON_ALPHA
         #else
-            UnityApplyDitherCrossFade(vpos.xy);
+            UnityApplyDitherCrossFade(i.pos.xy);
         #endif
     #endif
 

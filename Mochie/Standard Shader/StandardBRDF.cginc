@@ -34,7 +34,7 @@ float EvaluateLight_EnvIntersection(float3 worldSpacePosition, inout float3 R, f
     return projectionDistance;
 }
 
-float3 GetEnvironmentReflections(float3 reflDir, float3 worldPos, float roughness){
+half3 GetEnvironmentReflections(float3 reflDir, float3 worldPos, float roughness){
     float3 baseReflDir = reflDir;
     float roughness0 = roughness;
     #ifdef UNITY_SPECCUBE_BOX_PROJECTION
@@ -46,61 +46,65 @@ float3 GetEnvironmentReflections(float3 reflDir, float3 worldPos, float roughnes
         }
     #endif
     roughness0 *= 1.7-0.7*roughness0;
-    float4 envSample0 = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, baseReflDir, roughness0 * UNITY_SPECCUBE_LOD_STEPS);
-    float3 p0 = DecodeHDR(envSample0, unity_SpecCube0_HDR);
-    [branch]
-    if (unity_SpecCube0_BoxMin.w < 0.99999){
-        float3 blendReflDir = reflDir;
-        float roughness1 = roughness;
-        #ifdef UNITY_SPECCUBE_BOX_PROJECTION
-            [branch]
-            if (unity_SpecCube1_ProbePosition.w > 0){
-                float projectionDistance1 = EvaluateLight_EnvIntersection(worldPos, blendReflDir, unity_SpecCube1_BoxMin.xyz, unity_SpecCube1_BoxMax.xyz, unity_SpecCube1_ProbePosition.xyz);
-                float distanceBasedRoughness1 = ComputeDistanceBaseRoughness(projectionDistance1, length(blendReflDir), roughness1);
-                roughness1 = lerp(roughness, distanceBasedRoughness1, _ContactHardening);
-            }
-        #endif
-        roughness1 *= 1.7-0.7*roughness1;
-        float4 envSample1 = UNITY_SAMPLE_TEXCUBE_SAMPLER_LOD(unity_SpecCube1, unity_SpecCube0, blendReflDir, roughness1 * UNITY_SPECCUBE_LOD_STEPS);
-        float3 p1 = DecodeHDR(envSample1, unity_SpecCube1_HDR);
-        p0 = lerp(p1, p0, unity_SpecCube0_BoxMin.w);
-    }
+    half4 envSample0 = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, baseReflDir, roughness0 * UNITY_SPECCUBE_LOD_STEPS);
+    half3 p0 = DecodeHDR(envSample0, unity_SpecCube0_HDR);
+    #ifdef UNITY_SPECCUBE_BLENDING
+        [branch]
+        if (unity_SpecCube0_BoxMin.w < 0.99999){
+            float3 blendReflDir = reflDir;
+            float roughness1 = roughness;
+            #ifdef UNITY_SPECCUBE_BOX_PROJECTION
+                [branch]
+                if (unity_SpecCube1_ProbePosition.w > 0){
+                    float projectionDistance1 = EvaluateLight_EnvIntersection(worldPos, blendReflDir, unity_SpecCube1_BoxMin.xyz, unity_SpecCube1_BoxMax.xyz, unity_SpecCube1_ProbePosition.xyz);
+                    float distanceBasedRoughness1 = ComputeDistanceBaseRoughness(projectionDistance1, length(blendReflDir), roughness1);
+                    roughness1 = lerp(roughness, distanceBasedRoughness1, _ContactHardening);
+                }
+            #endif
+            roughness1 *= 1.7-0.7*roughness1;
+            half4 envSample1 = UNITY_SAMPLE_TEXCUBE_SAMPLER_LOD(unity_SpecCube1, unity_SpecCube0, blendReflDir, roughness1 * UNITY_SPECCUBE_LOD_STEPS);
+            half3 p1 = DecodeHDR(envSample1, unity_SpecCube1_HDR);
+            p0 = lerp(p1, p0, unity_SpecCube0_BoxMin.w);
+        }
+    #endif
     return p0;
 }
 
-void ApplyDiffuseTerm(inout LightingData ld, InputData id, float diffuseTerm){
-    if (_Subsurface == 1){
-        float3 wrappedDiffuse = saturate((diffuseTerm + _WrappingFactor) / (1.0f + _WrappingFactor)) * 2 / (2 * (1 + _WrappingFactor));
-        ld.directCol *= lerp(diffuseTerm, wrappedDiffuse, ld.thickness);
-    }
-    else {
-        ld.directCol *= diffuseTerm;
-    }
+half3 GetMirrorReflections(v2f i, InputData id){
+    float4 reflUV = ComputeNonStereoScreenPos(UnityWorldToClipPos(i.worldPos));
+    reflUV.xy -= mul((float3x3)UNITY_MATRIX_V, id.normal - id.vNormal).xy;
+    float2 uv = reflUV.xy / (reflUV.w + 0.00000001);
+    float perceptualRoughness = id.roughness * (1.7 - 0.7 * id.roughness);
+    float mip = perceptualRoughnessToMipmapLevel(perceptualRoughness);
+    half3 refl = 0;
+    [branch]
+    if (unity_StereoEyeIndex == 0)
+        refl = MOCHIE_SAMPLE_TEX2D_LOD(_ReflectionTex0, uv, mip).rgb;
+    else
+        refl = MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_ReflectionTex1, sampler_ReflectionTex0, uv, mip).rgb;
+    return refl;
 }
 
-float3 GetSpecularOcclusion(LightingData ld){
-    float3 specularOcclusion = 1;
+void ApplyDiffuseTerm(inout LightingData ld, InputData id, half3 diffuseTerm){
+    ld.directCol *= diffuseTerm;
+}
+
+half3 GetSpecularOcclusion(LightingData ld){
+    half3 specularOcclusion = 1;
     #if defined(BASE_PASS)
-        #if defined(LIGHTMAP_ON) || defined(DYNAMICLIGHTMAP_ON)
-            if (_SpecularOcclusionToggle == 1){
-                float3 lightmap = Desaturate(ld.indirectCol);
-                lightmap = GetContrast(lightmap, _SpecularOcclusionContrast);
-                lightmap = lerp(lightmap, GetHDR(lightmap), _SpecularOcclusionHDR);
-                lightmap *= _SpecularOcclusionBrightness;
-                lightmap *= _SpecularOcclusionTint;
-                specularOcclusion = saturate(lerp(1, lightmap, _SpecularOcclusionStrength));
-            }
-        #else
-            if (_SpecularOcclusionToggle == 1){
-                specularOcclusion = lerp(1, ld.atten * saturate((ld.VNdotL * ld.VNdotL) + ld.VNdotL), 0.9);
-                specularOcclusion = saturate(lerp(1, specularOcclusion, _SpecularOcclusionToggle*_SpecularOcclusionStrength));
-            }
-        #endif
+        [branch]
+        if (_SpecularOcclusionToggle == 1){
+            specularOcclusion = saturate(GetHDR(Desaturate(ld.indirectCol)) * 20);
+            #if !defined(LIGHTMAP_ON) && !defined(DYNAMICLIGHTMAP_ON)
+                specularOcclusion *= lerp(1, ld.atten, 0.9);
+            #endif
+            specularOcclusion = lerp(1, specularOcclusion, _SpecularOcclusionStrength);
+        }
     #endif
     return specularOcclusion;
 }
 
-float3 GetFilamentEnergyConservation(float NdotV, float perceptualRoughness, float3 f0, out float2 dfg){
+half3 GetFilamentEnergyConservation(float NdotV, half perceptualRoughness, half3 f0, out half2 dfg){
     float2 dfguv = float2(NdotV, perceptualRoughness);
     dfg = MOCHIE_SAMPLE_TEX2D(_DFG, dfguv).xy;
     return 1.0 + f0 * (1.0 / dfg.y - 1.0);
@@ -110,7 +114,7 @@ float ComputeSpecularAO(float NdotV, float ao, float roughness){
     return saturate(pow(NdotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao);
 }
 
-float3 gtaoMultiBounce(float visibility, float3 baseColor) {
+half3 gtaoMultiBounce(half visibility, half3 baseColor) {
     // Jimenez et al. 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"
     half3 a =  2.0404 * baseColor - 0.3324;
     half3 b = -4.7951 * baseColor + 0.6417;
@@ -119,13 +123,9 @@ float3 gtaoMultiBounce(float visibility, float3 baseColor) {
     return max((visibility), ((visibility * a + b) * visibility + c) * visibility);
 }
 
-void CalculateFilamentModel(InputData id, inout LightingData ld, float2 dfg, float NdotV, float roughSq, float3 f0, float horizon){
+void CalculateFilamentModel(InputData id, inout LightingData ld, half2 dfg, float NdotV, float roughSq, half3 f0, half horizon){
     ld.reflAdjust = lerp(dfg.xxx, dfg.yyy, f0) * horizon * horizon;
-    float indirectSpecularOcclusion = saturate(length(ld.indirectCol) * (1.0 / _IndirectSpecularOcclusionStrength));
-    indirectSpecularOcclusion *= lerp(1, lerp(1, ld.atten * ld.NdotL, ld.isRealtime), _RealtimeSpecularOcclusionStrength);
-    float computedSpecularOcclusion = ComputeSpecularAO(NdotV, id.occlusion * indirectSpecularOcclusion, roughSq);
-    // computedSpecularOcclusion *= energyConservation; - this explodes when metallic and roughness = 1. Dunno why.
-    ld.specularOcclusion = gtaoMultiBounce(computedSpecularOcclusion, f0);
+    ld.specularOcclusion *= gtaoMultiBounce(ComputeSpecularAO(NdotV, id.occlusion, roughSq), f0);
 }
 
 void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
@@ -136,44 +136,58 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
     float NdotH = saturate(dot(id.normal, halfVector));
     float LdotH = saturate(dot(ld.lightDir, halfVector));
     float3 reflDir = reflect(-ld.viewDir, id.normal);
-    float horizon = min(1 + dot(reflDir, id.normal), 1);
-    float3 diffuseTerm = 1;
+    half horizon = min(1 + dot(reflDir, id.normal), 1);
+    half3 diffuseTerm = 1;
+    half3 energyCompensation = 1;
+    #if REFLECTIONS_ENABLED
+        bool reflections = _ReflectionsToggle == 1 || _MirrorReflectionsToggle == 1;
+    #endif
+    ld.specularOcclusion = GetSpecularOcclusion(ld);
 
     [branch]
     if (_ShadingModel == 1){
-        float2 dfg;
+        half2 dfg;
         #if defined(_WORKFLOW_SPECULAR_ON)
-            float3 f0 = ld.specularTint;
+            half3 f0 = ld.specularTint;
         #else
-            float reflectance = 0.5;
-            float3 f0 = 0.16 * reflectance * reflectance * ld.omr + id.baseColor * id.metallic;
+            half reflectance = 0.5;
+            half3 f0 = 0.16 * reflectance * reflectance * ld.omr + id.baseColor * id.metallic;
         #endif
-        diffuseTerm = GetFilamentEnergyConservation(NdotV, id.roughness, f0, dfg);
+        energyCompensation = GetFilamentEnergyConservation(NdotV, id.roughness, f0, dfg);
         CalculateFilamentModel(id, ld, dfg, NdotV, roughSq, f0, horizon);
-        #if defined(_REFLECTIONS_ON)
-            ld.indirectCol *= 1-ld.reflAdjust;
+        #if REFLECTIONS_ENABLED
+            if (reflections)
+                ld.indirectCol *= 1-ld.reflAdjust;
         #endif
+        ld.reflAdjust *= energyCompensation;
     }
     else {
         diffuseTerm = 1; // DisneyDiffuse(NdotV, ld.NdotL, LdotH, id.roughness);
-        float surfaceReduction = 1.0 / (roughSq*roughSq + 1.0);
-        float grazingTerm = saturate((1-id.roughness) + (1-ld.omr));
-        float3 fresnel = FresnelLerp(ld.specularTint, grazingTerm, lerp(1, NdotV, _FresnelStrength*_FresnelToggle));
+        half surfaceReduction = 1.0 / (roughSq*roughSq + 1.0);
+        half grazingTerm = saturate((1-id.roughness) + (1-ld.omr));
+        half3 fresnel = FresnelLerp(ld.specularTint, grazingTerm, lerp(1, NdotV, _FresnelStrength*_FresnelToggle));
         ld.reflAdjust = fresnel * surfaceReduction * horizon * horizon;
-        ld.specularOcclusion = GetSpecularOcclusion(ld);
     }
 
     ApplyDiffuseTerm(ld, id, diffuseTerm);
     ld.lightCol = (ld.indirectCol * id.occlusion + ld.directCol) * ld.omr;
 
-    #if defined(_REFLECTIONS_ON)
-        float3 environmentReflections = GetEnvironmentReflections(reflDir, i.worldPos, id.roughness);
-        ld.reflectionCol += environmentReflections * ld.reflAdjust * ld.specularOcclusion * id.occlusion * _ReflectionStrength;
+    #if REFLECTIONS_ENABLED
+        [branch]
+        if (reflections){
+            half3 environmentReflections = 0;
+            [branch]
+            if (_MirrorReflectionsToggle == 1)
+                environmentReflections = GetMirrorReflections(i, id) * _MirrorReflectionStrength;
+            else
+                environmentReflections = GetEnvironmentReflections(reflDir, i.worldPos, id.roughness) * _ReflectionStrength;
+            ld.reflectionCol += environmentReflections * ld.reflAdjust * ld.specularOcclusion * id.occlusion;
+        }
     #endif
-    #if LTCGI_ENABLED
+    #if defined(LTCGI)
         ld.reflectionCol += ld.ltcgiSpecularity * ld.reflAdjust * id.occlusion * saturate(lerp(1, ld.specularOcclusion, _LTCGISpecularOcclusion));
     #endif
-    #if AREALIT_ENABLED
+    #if defined(_AREALIT_ON)
         ld.reflectionCol += ld.areaLitSpecularity * saturate(lerp(1, ld.specularOcclusion, _AreaLitSpecularOcclusion));
     #endif
     #if SSR_ENABLED
@@ -181,9 +195,9 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
         [branch]
         if (((_VRSSR == 0 && IsNotVR()) || _VRSSR == 1) && _SSRStrength > 0){
         #if defined(_WORKFLOW_SPECULAR_ON)
-            ssr = GetSSR(i.worldPos, ld.viewDir, reflDir, id.normal, 1-id.roughness, id.baseColor, max(max(id.specular.r, id.specular.g), id.specular.b), ComputeGrabScreenPos(i.pos));
+            ssr = GetSSR(i.worldPos, reflDir, id.normal, id.roughness, id.specular.rgb, max(max(id.specular.r, id.specular.g), id.specular.b), i.pos.xy, _SSRSteps, _SSREdgeFade);
         #else
-            ssr = GetSSR(i.worldPos, ld.viewDir, reflDir, id.normal, 1-id.roughness, id.baseColor, id.metallic, ComputeGrabScreenPos(i.pos));
+            ssr = GetSSR(i.worldPos, reflDir, id.normal, id.roughness, id.baseColor, id.metallic, i.pos.xy, _SSRSteps, _SSREdgeFade);
         #endif
             if (_SSREdgeFade == 0)
                 ssr.a = ssr.a > 0 ? 1 : 0;
@@ -192,31 +206,40 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
         }
     #endif
 
-    #if defined(_SPECULAR_HIGHLIGHTS_ON)
+    #if SPECULAR_HIGHLIGHTS_ENABLED
         #if defined(BASE_PASS)
-        [branch]
-        if (ld.isRealtime){
+            bool highlights = _SpecularHighlightsToggle == 1 && ld.isRealtime;
+        #else
+            bool highlights = _SpecularHighlightsToggle == 1;
         #endif
-            float3 fresnelTerm = FresnelTerm(ld.specularTint, LdotH) * lerp(1, diffuseTerm, _ShadingModel);
+        [branch]
+        if (highlights){
+            half3 fresnelTerm = FresnelTerm(ld.specularTint, LdotH) * energyCompensation;
             float V = SmithJointGGXVisibilityTerm(ld.NdotL, NdotV, roughSq);
             float D = GGXTerm(NdotH, roughSq);
             float specularTerm = V * D * UNITY_PI;
-            ld.specHighlightCol = max(0, (ld.directCol - ld.vLightCol)) * fresnelTerm * specularTerm * _SpecularHighlightStrength;
+            #if defined(SHADER_API_MOBILE)
+                specularTerm = clamp(specularTerm, 0, 100);
+            #endif
+            #if defined(_SUBSURFACE_ON)
+                half3 highlightLight = ld.highlightLightCol * diffuseTerm;
+            #else
+                half3 highlightLight = max(0, (ld.directCol - ld.vLightCol));
+            #endif
+            ld.specHighlightCol = highlightLight * fresnelTerm * specularTerm * _SpecularHighlightStrength;
             #if SSR_ENABLED
                 ld.specHighlightCol *= (1-ssr.a);
             #endif
-        #if defined(BASE_PASS)
         }
-        #endif
     #endif
-        
-    #if defined(BASE_PASS)
+
+    #if defined(BASE_PASS) && defined(_LIGHTVOLUMES_ON)
         if (_UdonLightVolumeEnabled == 0 || _LightVolumesToggle == 0 || _LightVolumeSpecularity == 0)
             lvSpec = 0;
         ld.lightVolumeSpecularity = lvSpec * _LightVolumeSpecularityStrength;
     #endif
 
-    ld.lmSpec *= ld.reflAdjust * UNITY_PI * ld.specularOcclusion * ld.specularTint * _BakeryLMSpecStrength;
+    ld.lmSpec *= ld.reflAdjust * UNITY_PI * ld.specularOcclusion * _BakeryLMSpecStrength;
 }
 
 #endif

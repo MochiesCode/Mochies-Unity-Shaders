@@ -30,17 +30,30 @@ float3 GetEnvironmentReflections(float3 reflDir, float3 worldPos, float roughnes
     return p0;
 }
 
+#if defined(_LIGHTING_ON)
 void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
 
     float roughSq = max(id.roughness * id.roughness, 0.003);
     float NdotV = abs(dot(id.normal, ld.viewDir));
     specularTint = lerp(unity_ColorSpaceDielectricSpec.rgb, id.albedo, id.metallic);
 
+    #if defined(_FILAMENT_ON)
+        float2 dfg = tex2DLUT(_DFG, sampler_DFG, _DFG_TexelSize, float2(NdotV, id.roughness)).xy;
+        float3 energyCompensation = 1.0 + specularTint * (1.0 / dfg.y - 1.0);
+    #else
+        float3 energyCompensation = 1;
+    #endif
+
     #if defined(_REFLECTIONS_ON)
         float3 reflDir = reflect(-ld.viewDir, id.normal);
-        float surfaceReduction = 1.0 / (roughSq*roughSq + 1.0);
-        float grazingTerm = saturate((1-id.roughness) + (1-ld.omr));
-        float3 fresnel = FresnelLerp(specularTint, grazingTerm, NdotV);
+        #if defined(_FILAMENT_ON)
+            float surfaceReduction = 1;
+            float3 fresnel = lerp(dfg.xxx, dfg.yyy, specularTint) * energyCompensation;
+        #else
+            float surfaceReduction = 1.0 / (roughSq*roughSq + 1.0);
+            float grazingTerm = saturate((1-id.roughness) + (1-ld.omr));
+            float3 fresnel = FresnelLerp(specularTint, grazingTerm, NdotV);
+        #endif
         float horizon = min(1 + dot(reflDir, id.normal), 1);
         float3 reflAdjust = fresnel * surfaceReduction * horizon * horizon * id.occlusion;
         float3 reflCol = GetEnvironmentReflections(reflDir, i.worldPos, id.roughness) * _ReflectionStrength;
@@ -52,11 +65,11 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
             float3 halfVector = Unity_SafeNormalize(ld.lightDir + ld.viewDir);
             float LdotH = saturate(dot(ld.lightDir, halfVector));
             float NdotH = saturate(dot(id.normal, halfVector));
-            float3 fresnelTerm = FresnelTerm(specularTint, LdotH);
+            float3 fresnelTerm = FresnelTerm(specularTint, LdotH) * energyCompensation;
             float V = SmithJointGGXVisibilityTerm(ld.NdotL, NdotV, roughSq);
             float D = GGXTerm(NdotH, roughSq);
             float specularTerm = V * D * UNITY_PI;
-            ld.specHighlightCol = ld.directCol * fresnelTerm * specularTerm * _SpecularHighlightStrength;
+            ld.specHighlightCol = _LightColor0.rgb * ld.atten * ld.NdotL * fresnelTerm * specularTerm * _SpecularHighlightStrength * GetHorizonFade(_WorldSpaceLightPos0.y);
             if (_SharpHighlights == 1)
                 ld.specHighlightCol = floor(ld.specHighlightCol * _SharpHighlightSteps) / _SharpHighlightSteps;
         }
@@ -68,5 +81,6 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
         ld.lightVolumeSpecularity = lvSpec * _LightVolumeSpecularityStrength;
     #endif
 }
+#endif
 
 #endif

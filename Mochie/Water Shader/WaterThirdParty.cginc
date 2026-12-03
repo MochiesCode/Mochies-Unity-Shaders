@@ -1,104 +1,64 @@
-#ifndef WATER_THIRDPARTY_DEFINED
-#define WATER_THIRDPARTY_DEFINED
+#ifndef WATER_THIRD_PARTY_INCLUDED
+#define WATER_THIRD_PARTY_INCLUDED
 
-float4 _LTCGI_DiffuseColor;
-float4 _LTCGI_SpecularColor;
-float _LTCGIStrength;
-float _LTCGIRoughness;
+// Area lights from LTCGI and AreaLit. Their reflections join the water's other reflections, under the same Fresnel, and
+// AreaLit's diffuse light lights the foam. The checks go through macros: Unity's import scan
+// follows includes under a plain keyword check and fails when the package isn't in the project
 
-#if LTCGI_ENABLED
+#define WATER_LTCGI defined(LTCGI) && defined(UNITY_PASS_FORWARDBASE)
+#define WATER_AREALIT defined(_AREALIT_ON) && defined(UNITY_PASS_FORWARDBASE)
 
-#include "Packages/at.pimaker.ltcgi/Shaders/LTCGI_structs.cginc"
+#if WATER_LTCGI
+    float4 _LTCGI_SpecularColor;
+    float _LTCGIStrength, _LTCGIRoughness, _LTCGISpecularOcclusion;
 
-struct accumulator_struct {
-    float3 diffuse;
-    float3 specular;
-};
+    #include "Packages/at.pimaker.ltcgi/Shaders/LTCGI_structs.cginc"
 
-void callback_diffuse(inout accumulator_struct acc, in ltcgi_output output);
-void callback_specular(inout accumulator_struct acc, in ltcgi_output output);
+    struct WaterLTCGI {
+        float3 specular;
+    };
 
-#define LTCGI_V2_CUSTOM_INPUT accumulator_struct
-#define LTCGI_V2_DIFFUSE_CALLBACK callback_diffuse
-#define LTCGI_V2_SPECULAR_CALLBACK callback_specular
-
-#include "Packages/at.pimaker.ltcgi/Shaders/LTCGI.cginc"
-
-// now we declare LTCGI APIv2 functions for real
-void callback_diffuse(inout accumulator_struct acc, in ltcgi_output output) {
-    acc.diffuse += output.intensity * output.color * _LTCGI_DiffuseColor;
-}
-void callback_specular(inout accumulator_struct acc, in ltcgi_output output) {
-    acc.specular += output.intensity * output.color * _LTCGI_SpecularColor;
-}
-
-#if !defined(META_PASS)
-float3 GetLTCGISpecularity(v2f i, InputData id, LightingData ld){
-    if (_LTCGIStrength > 0){
-        accumulator_struct acc = (accumulator_struct)0;
-        LTCGI_Contribution(acc, i.worldPos, id.normal, ld.viewDir, id.roughness * _LTCGIRoughness, 0);
-        return acc.specular * _LTCGIStrength;
+    // The water takes no diffuse light from LTCGI, so its diffuse work is off
+    void WaterLTCGIDiffuse(inout WaterLTCGI acc, in ltcgi_output output){}
+    void WaterLTCGISpecular(inout WaterLTCGI acc, in ltcgi_output output){
+        acc.specular += output.intensity * output.color;
     }
-    return 0;
-}
 
-void CalculateLTCGI(v2f i, InputData id, inout LightingData ld){
-    ld.ltcgiSpecularity = GetLTCGISpecularity(i, id, ld);
-    ld.reflectionCol += ld.ltcgiSpecularity * ld.reflAdjust;
-}
-#endif
+    #define LTCGI_V2_CUSTOM_INPUT WaterLTCGI
+    #define LTCGI_V2_DIFFUSE_CALLBACK WaterLTCGIDiffuse
+    #define LTCGI_V2_SPECULAR_CALLBACK WaterLTCGISpecular
+    #define LTCGI_DIFFUSE_OFF
+    #include "Packages/at.pimaker.ltcgi/Shaders/LTCGI.cginc"
 
-#endif
-
-#if AREALIT_ENABLED
-#include "../../AreaLit/Shader/Lighting.hlsl"
-
-#if !defined(META_PASS)
-void CalculateAreaLit(v2f i, InputData id, inout LightingData ld){
-    AreaLightFragInput ai;
-    ai.pos = i.worldPos;
-    ai.normal = id.normal;
-    ai.view = -ld.viewDir;
-    ai.roughness = id.roughBRDF * _AreaLitRoughnessMult;
-    ai.occlusion = 1;
-    ai.screenPos = i.pos.xy;
-    half4 diffTerm, specTerm;
-    if (_AreaLitStrength > 0){
-        ShadeAreaLights(ai, diffTerm, specTerm, true, !IsSpecularOff(), IsStereo());
+    float3 GetLTCGIReflection(float3 position, float3 normal, float3 viewDir, float roughness){
+        WaterLTCGI acc = (WaterLTCGI)0;
+        LTCGI_Contribution(acc, position, normal, viewDir, roughness * _LTCGIRoughness, 0);
+        return acc.specular * _LTCGI_SpecularColor.rgb * _LTCGIStrength;
     }
-    else {
-        diffTerm = 0;
-        specTerm = 0;
+#endif
+
+#if WATER_AREALIT
+    #include "Assets/AreaLit/Shader/Lighting.hlsl"
+
+    MOCHIE_DECLARE_TEX2D_NOSAMPLER(_AreaLitMask);
+    float4 _AreaLitMask_ST;
+    float _AreaLitStrength, _AreaLitRoughnessMult, _AreaLitSpecularOcclusion;
+
+    // AreaLit's lights at a pixel, scaled by the mask and Strength: diffuse for the foam, specular for the reflections
+    void GetAreaLitLight(float3 position, float3 normal, float3 viewDir, float roughBRDF, float2 screenPos, float2 uv, out float3 diffuse, out float3 specular){
+        AreaLightFragInput ai;
+        ai.pos = position;
+        ai.normal = normal;
+        ai.view = -viewDir;
+        ai.roughness = roughBRDF * _AreaLitRoughnessMult;
+        ai.occlusion = 1;
+        ai.screenPos = screenPos;
+        half4 diffTerm, specTerm;
+        ShadeAreaLights(ai, diffTerm, specTerm, true, true, IsStereo());
+        float mask = _AreaLitStrength * MOCHIE_SAMPLE_TEX2D_SAMPLER(_AreaLitMask, sampler_NormalMap0, TRANSFORM_TEX(uv, _AreaLitMask)).r;
+        diffuse = diffTerm.rgb * mask;
+        specular = specTerm.rgb * mask;
     }
-    ld.areaLitColor = id.diffuse.rgb * diffTerm + ld.specularTint * specTerm;
-    ld.areaLitColor *= _AreaLitStrength * MOCHIE_SAMPLE_TEX2D_SAMPLER(_AreaLitMask, sampler_FlowMap, TRANSFORM_TEX(i.uv, _AreaLitMask)).r;
-}
-#endif
 #endif
 
-#include "../Common/AudioLink.cginc"
-
-struct audioLinkData {
-    bool textureExists;
-    float bass;
-    float lowMid;
-    float upperMid;
-    float treble;
-};
-
-float GetAudioLinkBand(audioLinkData al, int band){
-    float4 bands = float4(al.bass, al.lowMid, al.upperMid, al.treble);
-    return bands[band];
-}
-
-void InitializeAudioLink(inout audioLinkData al){
-    al.textureExists = AudioLinkIsAvailable();
-    if (al.textureExists){
-        al.bass = AudioLinkData(ALPASS_AUDIOBASS);
-        al.lowMid = AudioLinkData(ALPASS_AUDIOLOWMIDS);
-        al.upperMid = AudioLinkData(ALPASS_AUDIOHIGHMIDS);
-        al.treble = AudioLinkData(ALPASS_AUDIOTREBLE);
-    }
-}
-
-#endif
+#endif // WATER_THIRD_PARTY_INCLUDED

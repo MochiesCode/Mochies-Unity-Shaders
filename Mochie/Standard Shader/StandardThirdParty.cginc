@@ -43,7 +43,7 @@ void CalculateLTCGI(v2f i, InputData id, inout LightingData ld){
         float2 lmuv = (i.lightmapUV.xy - unity_LightmapST.zw) / unity_LightmapST.xy;
         LTCGI_Contribution(acc, i.worldPos, id.normal, ld.viewDir, id.roughness * _LTCGIRoughness, lmuv);
         ld.ltcgiSpecularity = acc.specular * _LTCGIStrength;
-        ld.ltcgiDiffuse = acc.diffuse * id.baseColor.rgb * id.occlusion * ld.omr * _LTCGIStrength;
+        ld.ltcgiDiffuse = acc.diffuse * id.diffuse.rgb * id.occlusion * ld.omr * _LTCGIStrength;
     }
 }
 
@@ -64,10 +64,10 @@ float _OpaqueLights;
 
 #if AREALIT_ENABLED
 
-#include "../../AreaLit/Shader/Lighting.hlsl"
+#include "Assets/AreaLit/Shader/Lighting.hlsl"
 
 void CalculateAreaLit(v2f i, InputData id, inout LightingData ld){
-    #if AREALIT_ENABLED
+    #if defined(_AREALIT_ON)
         if (_AreaLitStrength > 0){
             float4 alOcclusion = MOCHIE_SAMPLE_TEX2D(_AreaLitOcclusion, i.uv4.xy);
             AreaLightFragInput ai;
@@ -80,7 +80,7 @@ void CalculateAreaLit(v2f i, InputData id, inout LightingData ld){
             float4 diffTerm, specTerm;
             ShadeAreaLights(ai, diffTerm, specTerm, true, !IsSpecularOff(), IsStereo());
             ld.areaLitSpecularity = specTerm * ld.specularTint * _AreaLitStrength;
-            ld.areaLitDiffuse = diffTerm * id.baseColor * ld.omr * _AreaLitStrength;
+            ld.areaLitDiffuse = diffTerm.rgb * id.diffuse.rgb * ld.omr * _AreaLitStrength;
         }
     #endif
 }
@@ -119,6 +119,14 @@ void InitializeAudioLink(inout audioLinkData al){
         al.upperMid = AudioLinkData(ALPASS_AUDIOHIGHMIDS);
         al.treble = AudioLinkData(ALPASS_AUDIOTREBLE);
     }
+}
+
+float GetAudioLinkEmission(){
+    audioLinkData al = (audioLinkData)0;
+    InitializeAudioLink(al);
+    float alMult = GetAudioLinkBand(al, _AudioLinkEmission);
+    alMult = Remap(alMult, 0, 1, _AudioLinkMin, _AudioLinkMax);
+    return lerp(1, alMult, _AudioLinkEmissionStrength * al.textureExists);
 }
 
 #endif

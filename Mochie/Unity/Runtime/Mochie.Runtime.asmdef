@@ -1,0 +1,18 @@
+{
+    "name": "Mochie.Runtime",
+    "rootNamespace": "Mochie",
+    "references": [
+        "UdonSharp.Runtime",
+        "UdonSharp.Lib",
+        "VRC.Udon"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

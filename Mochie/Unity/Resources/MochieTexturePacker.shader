@@ -1,4 +1,3 @@
-// Used by Mochie.TexturePacker to combine up to four grayscale maps into one texture
 Shader "Hidden/Mochie/ChannelPacker"
 {
     Properties
@@ -26,9 +25,6 @@ Shader "Hidden/Mochie/ChannelPacker"
             sampler2D _Red, _Green, _Blue, _Alpha;
             float4 _Red_ST, _Green_ST, _Blue_ST, _Alpha_ST;
 
-            // Mask: selects the source channel
-            // Params: x = has texture, y = strength, z = fallback, w = invert
-            // Flags: x = occlusion (strength lerps from 1), y = re-encode sRGB decoded samples
             float4 _RedMask, _GreenMask, _BlueMask, _AlphaMask;
             float4 _RedParams, _GreenParams, _BlueParams, _AlphaParams;
             float4 _RedFlags, _GreenFlags, _BlueFlags, _AlphaFlags;
@@ -37,9 +33,9 @@ Shader "Hidden/Mochie/ChannelPacker"
                 if (params.x < 0.5)
                     return params.z;
 
-                // Sources have no mips and the output is never smaller than them, so always read the top mip
                 float value = dot(tex2Dlod(tex, float4(uv * st.xy + st.zw, 0, 0)), mask);
-                if (flags.y > 0.5)
+                // Alpha is never sRGB decoded
+                if (flags.y > 0.5 && mask.a == 0)
                     value = LinearToGammaSpaceExact(value);
                 if (params.w > 0.5)
                     value = 1.0 - value;

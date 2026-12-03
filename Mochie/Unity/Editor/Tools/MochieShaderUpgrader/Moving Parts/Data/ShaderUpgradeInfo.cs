@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -10,7 +11,7 @@ namespace Mochie.ShaderUpgrader
         public MochieMaterialUpgradeBase[] Upgrades { get; private set; }
 
         protected ShaderUpgradeInfo() {}
-        
+
         public ShaderUpgradeInfo(string shaderName, params MochieMaterialUpgradeBase[] upgrades)
         {
             ShaderName = shaderName;
@@ -26,19 +27,27 @@ namespace Mochie.ShaderUpgrader
 
         public bool NeedsUpgrade(Material material) => IsValidUpgrade(material);
 
-        public virtual bool RunUpgrade(Material material)
+        public bool RunUpgrade(Material material) => RunUpgrade(material, Array.Empty<Material>());
+
+        /// <summary>
+        /// Upgrades <paramref name="root"/> and its <paramref name="variants"/>, parents first
+        /// </summary>
+        public virtual bool RunUpgrade(Material root, IReadOnlyList<Material> variants)
         {
-            if(!IsValidUpgrade(material))
+            if(!IsValidUpgrade(root))
                 return false;
 
-            Undo.RecordObject(material, "Upgrade Mochie Material");
-            var context = new MaterialContext(material);
+            var tree = MaterialContext.CaptureTree(root, variants);
             bool anyUpgraded = false;
 
-            foreach(var upgrade in Upgrades)
+            foreach(var member in tree)
             {
-                if(upgrade.RunUpgrade(material, context))
-                    anyUpgraded = true;
+                Undo.RecordObject(member.Key, "Upgrade Mochie Material");
+                foreach(var upgrade in Upgrades)
+                {
+                    if(upgrade.RunUpgrade(member.Key, member.Value))
+                        anyUpgraded = true;
+                }
             }
 
             return anyUpgraded;

@@ -16,23 +16,24 @@ namespace Mochie {
         enum BakeryMode {None, SH, RNM, MonoSH}
         enum SpecularityShadingModel {Unity_Standard, Google_Filament}
         enum AreaLitOcclusionUVSet {UV0, UV1, UV2, UV3, UV4, LightmapUV}
-        enum SrcShaderSelection {Unity_Standard, Filamented, M_Standard, M_Standard_Lite, M_Standard_Mobile}
-        enum DestShaderSelection {M_Standard, M_Standard_Lite, M_Standard_Mobile}
+        enum MaskChannel {Red, Green, Blue, Alpha}
+        enum WindMaskingMode {Texture, VertexColor}
+        enum WindSymmetry {X, Y, Z, Off}
+        enum SrcShaderSelection {Unity_Standard, Filamented, M_Standard, M_Standard_Mobile}
+        enum DestShaderSelection {M_Standard, M_Standard_Mobile}
         bool applyToScene = true;
         bool inactive = true;
 
         Shader standardShader;
-        Shader standardLiteShader;
         Shader standardMobileShader;
         Shader filamentShader;
 
         SrcShaderSelection srcShader = SrcShaderSelection.M_Standard;
-        DestShaderSelection destShader = DestShaderSelection.M_Standard_Lite;
+        DestShaderSelection destShader = DestShaderSelection.M_Standard_Mobile;
 
         List<Material> projectMaterials = new List<Material>();
         List<Material> sceneMaterials = new List<Material>();
         List<Material> standardMaterials = new List<Material>();
-        List<Material> standardLiteMaterials = new List<Material>();
         List<Material> standardMobileMaterials = new List<Material>();
         List<Material> standardUnityMaterials = new List<Material>();
         List<Material> filamentedMaterials = new List<Material>();
@@ -42,13 +43,28 @@ namespace Mochie {
         ToggleOffOn bicubicSampling = ToggleOffOn.On;
         ToggleOffOn nonLinearSH = ToggleOffOn.Off;
         ToggleOffOn lightmapSpecular = ToggleOffOn.Off;
-        ToggleOffOn additiveLightVolumes = ToggleOffOn.On;
 
         bool applyDirMode = false;
         bool applyBicubicSampling = false;
         bool applyNonLinearSH = false;
         bool applyLightmapSpecular = false;
+
+        // Light Volume settings
+        ToggleOffOn lightVolumes = ToggleOffOn.On;
+        float lightVolumeStrength = 1f;
+        ToggleOffOn additiveLightVolumes = ToggleOffOn.On;
+        float additiveLightVolumeStrength = 1f;
+        ToggleOffOn lightVolumeSpecularity = ToggleOffOn.Off;
+        float lightVolumeSpecularityStrength = 1f;
+        float lightVolumeBias = 0f;
+
+        bool applyLightVolumes = false;
+        bool applyLightVolumeStrength = false;
         bool applyAdditiveLightVolumes = false;
+        bool applyAdditiveLightVolumeStrength = false;
+        bool applyLightVolumeSpecularity = false;
+        bool applyLightVolumeSpecularityStrength = false;
+        bool applyLightVolumeBias = false;
 
         // Filtering settings
         HueMode hueMode = HueMode.HSV;
@@ -75,7 +91,43 @@ namespace Mochie {
         bool applyShadingModel = false;
         bool applyReflToggle = false;
         bool applySpecToggle = false;
-        
+
+        ToggleOffOn vertexManipulation = ToggleOffOn.Off;
+        Texture vertexMask;
+        MaskChannel vertexMaskChannel = MaskChannel.Red;
+        Vector3 vertexRotationStatic = Vector3.zero;
+        Vector3 vertexRotationAnimated = Vector3.zero;
+        Vector3 vertexOffset = Vector3.zero;
+        ToggleOffOn windToggle = ToggleOffOn.Off;
+        Texture windNoiseTex;
+        WindMaskingMode windMaskingMode = WindMaskingMode.Texture;
+        WindSymmetry windSymmetry = WindSymmetry.Off;
+        int windLayers = 1;
+        Vector3 windDirection = Vector3.one;
+        float windStrength = 2f;
+        float[] windContribution = {1f, 1f, 1f};
+        Vector2[] windScale = {new Vector2(0.2f, 0.2f), new Vector2(0.6f, 0.6f), new Vector2(1f, 1f)};
+        Vector2[] windSpeed = {new Vector2(0f, 0.35f), new Vector2(0f, 0.7f), new Vector2(0f, 1f)};
+        float[] windSmoothness = {1f, 3f, 5f};
+
+        bool applyVertexManipulation = false;
+        bool applyVertexMask = false;
+        bool applyVertexMaskChannel = false;
+        bool applyVertexRotationStatic = false;
+        bool applyVertexRotationAnimated = false;
+        bool applyVertexOffset = false;
+        bool applyWindToggle = false;
+        bool applyWindNoiseTex = false;
+        bool applyWindMaskingMode = false;
+        bool applyWindSymmetry = false;
+        bool applyWindLayers = false;
+        bool applyWindDirection = false;
+        bool applyWindStrength = false;
+        bool[] applyWindContribution = new bool[3];
+        bool[] applyWindScale = new bool[3];
+        bool[] applyWindSpeed = new bool[3];
+        bool[] applyWindSmoothness = new bool[3];
+
         // AreaLit settings
         ToggleOffOn areaLitToggle = ToggleOffOn.Off;
         ToggleOffOn areaLitSpecularOcclusion = ToggleOffOn.Off;
@@ -101,10 +153,25 @@ namespace Mochie {
         bool applyAreaLitOcclusion = false;
         bool applyAreaLitOcclusionUVSet = false;
 
+        // LTCGI settings
+        ToggleOffOn ltcgiToggle = ToggleOffOn.Off;
+        float ltcgiStrength = 1f;
+        float ltcgiRoughness = 1f;
+        ToggleOffOn ltcgiSpecularOcclusion = ToggleOffOn.Off;
+        Color ltcgiDiffuseColor = Color.white;
+        Color ltcgiSpecularColor = Color.white;
+
+        bool applyLTCGIToggle = false;
+        bool applyLTCGIStrength = false;
+        bool applyLTCGIRoughness = false;
+        bool applyLTCGISpecularOcclusion = false;
+        bool applyLTCGIDiffuseColor = false;
+        bool applyLTCGISpecularColor = false;
+
         DebugFlags globalDebugFlags;
         Vector2 scrollPos;
 
-        [MenuItem("Tools/Mochie/Global Standard Settings", priority = 1000)]
+        [MenuItem("Tools/Mochie/Global Standard Settings", priority = 0)]
         static void Init(){
             GlobalStandardSettings window = (GlobalStandardSettings)EditorWindow.GetWindow(typeof(GlobalStandardSettings));
             window.titleContent = new GUIContent("Standard Shader Settings");
@@ -115,7 +182,6 @@ namespace Mochie {
 
         void Awake(){
             standardShader = Shader.Find("Mochie/Standard");
-            standardLiteShader = Shader.Find("Mochie/Standard Lite");
             standardMobileShader = Shader.Find("Mochie/Standard Mobile");
             RefreshMaterials();
         }
@@ -134,7 +200,6 @@ namespace Mochie {
             return newToggleState;
         }
 
-        // Accepts any texture class (Texture2D, RenderTexture, etc.) as long as its dimension matches the shader property
         Texture DrawTextureField(string label, Texture tex, TextureDimension dimension){
             Texture newTex = (Texture)EditorGUILayout.ObjectField(label, tex, typeof(Texture), true, GUILayout.Height(EditorGUIUtility.singleLineHeight));
             if (newTex != null && newTex.dimension != dimension){
@@ -142,6 +207,30 @@ namespace Mochie {
                 return tex;
             }
             return newTex;
+        }
+
+        Vector3 DrawVector3Field(string label, Vector3 value){
+            bool wideMode = EditorGUIUtility.wideMode;
+            EditorGUIUtility.wideMode = true;
+            value = EditorGUILayout.Vector3Field(label, value);
+            EditorGUIUtility.wideMode = wideMode;
+            return value;
+        }
+
+        Vector2 DrawVector2Field(string label, Vector2 value){
+            bool wideMode = EditorGUIUtility.wideMode;
+            EditorGUIUtility.wideMode = true;
+            value = EditorGUILayout.Vector2Field(label, value);
+            EditorGUIUtility.wideMode = wideMode;
+            return value;
+        }
+
+        static bool HasAreaLit(){
+            return Shader.Find("AreaLit/Standard") != null;
+        }
+
+        static bool HasLTCGI(){
+            return Shader.Find("LTCGI/Blur Prefilter") != null;
         }
 
         void OnGUI(){
@@ -157,7 +246,7 @@ namespace Mochie {
             }
             
             string lol = applyToScene ? "material slots in scene" : "materials in project";
-            MGUI.DisplayText("Found " + standardMaterials.Count + " Mochie Standard " + lol + "\nFound " + standardLiteMaterials.Count + " Mochie Standard Lite " + lol + "\nFound " + standardMobileMaterials.Count + " Mochie Standard Mobile "+ lol + "\nFound " + standardUnityMaterials.Count + " Unity Standard " + lol);
+            MGUI.DisplayText("Found " + standardMaterials.Count + " Mochie Standard " + lol + "\nFound " + standardMobileMaterials.Count + " Mochie Standard Mobile "+ lol + "\nFound " + standardUnityMaterials.Count + " Unity Standard " + lol);
 
             if (MGUI.SimpleButton("Refresh Materials List", buttonWidth, 0f)){
                 RefreshMaterials();
@@ -176,28 +265,16 @@ namespace Mochie {
             srcShader = (SrcShaderSelection)EditorGUILayout.EnumPopup("Change from:", srcShader);
             destShader = (DestShaderSelection)EditorGUILayout.EnumPopup("To:", destShader);
             if (MGUI.SimpleButton("Swap Shaders", buttonWidth, 0f)){
-                if (srcShader == SrcShaderSelection.M_Standard && destShader == DestShaderSelection.M_Standard_Lite)
-                    MigrateFromStandardToLite();
-                else if (srcShader == SrcShaderSelection.M_Standard && destShader == DestShaderSelection.M_Standard_Mobile)
+                if (srcShader == SrcShaderSelection.M_Standard && destShader == DestShaderSelection.M_Standard_Mobile)
                     MigrateFromStandardToMobile();
-                else if (srcShader == SrcShaderSelection.M_Standard_Lite && destShader == DestShaderSelection.M_Standard)
-                    MigrateFromLiteToStandard();
-                else if (srcShader == SrcShaderSelection.M_Standard_Lite && destShader == DestShaderSelection.M_Standard_Mobile)
-                    MigrateFromLiteToMobile();
                 else if (srcShader == SrcShaderSelection.M_Standard_Mobile && destShader == DestShaderSelection.M_Standard)
                     MigrateFromMobileToStandard();
-                else if (srcShader == SrcShaderSelection.M_Standard_Mobile && destShader == DestShaderSelection.M_Standard_Lite)
-                    MigrateFromMobileToLite();
                 else if (srcShader == SrcShaderSelection.Unity_Standard && destShader == DestShaderSelection.M_Standard)
                     MigrateFromUnityStandardToStandard();
-                else if (srcShader == SrcShaderSelection.Unity_Standard && destShader == DestShaderSelection.M_Standard_Lite)
-                    MigrateFromUnityStandardToLite();
                 else if (srcShader == SrcShaderSelection.Unity_Standard && destShader == DestShaderSelection.M_Standard_Mobile)
                     MigrateFromUnityStandardToMobile();
                 else if (srcShader == SrcShaderSelection.Filamented && destShader == DestShaderSelection.M_Standard)
                     MigrateFromFilamentedToStandard();
-                else if (srcShader == SrcShaderSelection.Filamented && destShader == DestShaderSelection.M_Standard_Lite)
-                    MigrateFromFilamentedToLite();
                 else if (srcShader == SrcShaderSelection.Filamented && destShader == DestShaderSelection.M_Standard_Mobile)
                     MigrateFromFilamentedToMobile();
             }
@@ -210,33 +287,77 @@ namespace Mochie {
                 applyShadingModel = DrawToggleProperty(applyShadingModel, () => {
                     shadingModel = (SpecularityShadingModel)EditorGUILayout.EnumPopup("Shading Model", shadingModel);
                 });
-                applyReflToggle = DrawToggleProperty(applyReflToggle, () => {
-                    reflToggle = (ToggleOffOn)EditorGUILayout.EnumPopup("Reflections", reflToggle);
-                });
                 applySpecToggle = DrawToggleProperty(applySpecToggle, () => {
                     specToggle = (ToggleOffOn)EditorGUILayout.EnumPopup("Specular Highlights", specToggle);
+                });
+                applyReflToggle = DrawToggleProperty(applyReflToggle, () => {
+                    reflToggle = (ToggleOffOn)EditorGUILayout.EnumPopup("Reflections", reflToggle);
                 });
             });
 
             MGUI.Space8();
-            MGUI.BoldLabel("Lightmapping Settings");
+            EditorGUILayout.LabelField(new GUIContent("Vertex Manipulation Settings", "Only applied to Standard materials, Mobile doesn't have vertex manipulation."), EditorStyles.boldLabel);
             MGUI.PropertyGroup(()=>{
-                applyDirMode = DrawToggleProperty(applyDirMode, () => {
-                    dirMode = (BakeryMode)EditorGUILayout.EnumPopup("Directional Mode", dirMode);
+                applyVertexManipulation = DrawToggleProperty(applyVertexManipulation, () => {
+                    vertexManipulation = (ToggleOffOn)EditorGUILayout.EnumPopup("Enable", vertexManipulation);
                 });
-                applyBicubicSampling = DrawToggleProperty(applyBicubicSampling, () => {
-                    bicubicSampling = (ToggleOffOn)EditorGUILayout.EnumPopup("Bicubic Sampling", bicubicSampling);
+                applyVertexMask = DrawToggleProperty(applyVertexMask, () => {
+                    vertexMask = DrawTextureField("Mask", vertexMask, TextureDimension.Tex2D);
                 });
-                applyNonLinearSH = DrawToggleProperty(applyNonLinearSH, () => {
-                    nonLinearSH = (ToggleOffOn)EditorGUILayout.EnumPopup("Non-Linear SH", nonLinearSH);
+                applyVertexMaskChannel = DrawToggleProperty(applyVertexMaskChannel, () => {
+                    vertexMaskChannel = (MaskChannel)EditorGUILayout.EnumPopup("Mask Channel", vertexMaskChannel);
                 });
-                applyLightmapSpecular = DrawToggleProperty(applyLightmapSpecular, () => {
-                    lightmapSpecular = (ToggleOffOn)EditorGUILayout.EnumPopup("Lightmap Specular", lightmapSpecular);
+                applyVertexRotationStatic = DrawToggleProperty(applyVertexRotationStatic, () => {
+                    vertexRotationStatic = DrawVector3Field("Static Rotation", vertexRotationStatic);
                 });
-                applyAdditiveLightVolumes = DrawToggleProperty(applyAdditiveLightVolumes, () => {
-                    additiveLightVolumes = (ToggleOffOn)EditorGUILayout.EnumPopup("Additive Light Volumes", additiveLightVolumes);
+                applyVertexRotationAnimated = DrawToggleProperty(applyVertexRotationAnimated, () => {
+                    vertexRotationAnimated = DrawVector3Field("Animated Rotation", vertexRotationAnimated);
+                });
+                applyVertexOffset = DrawToggleProperty(applyVertexOffset, () => {
+                    vertexOffset = DrawVector3Field("Offset", vertexOffset);
                 });
             });
+            MGUI.PropertyGroup(()=>{
+                applyWindToggle = DrawToggleProperty(applyWindToggle, () => {
+                    windToggle = (ToggleOffOn)EditorGUILayout.EnumPopup("Wind", windToggle);
+                });
+                applyWindNoiseTex = DrawToggleProperty(applyWindNoiseTex, () => {
+                    windNoiseTex = DrawTextureField("Noise Texture", windNoiseTex, TextureDimension.Tex2D);
+                });
+                applyWindMaskingMode = DrawToggleProperty(applyWindMaskingMode, () => {
+                    windMaskingMode = (WindMaskingMode)EditorGUILayout.EnumPopup("Masking Mode", windMaskingMode);
+                });
+                applyWindSymmetry = DrawToggleProperty(applyWindSymmetry, () => {
+                    windSymmetry = (WindSymmetry)EditorGUILayout.EnumPopup("Symmetry", windSymmetry);
+                });
+                applyWindLayers = DrawToggleProperty(applyWindLayers, () => {
+                    windLayers = EditorGUILayout.IntSlider("Layers", windLayers, 1, 3);
+                });
+                applyWindDirection = DrawToggleProperty(applyWindDirection, () => {
+                    windDirection = DrawVector3Field("Direction", windDirection);
+                });
+                applyWindStrength = DrawToggleProperty(applyWindStrength, () => {
+                    windStrength = EditorGUILayout.FloatField("Global Strength", windStrength);
+                });
+            });
+            for (int i = 0; i < 3; i++){
+                int layer = i;
+                MGUI.PropertyGroup(()=>{
+                    MGUI.BoldLabel("Wind Layer " + (layer + 1));
+                    applyWindContribution[layer] = DrawToggleProperty(applyWindContribution[layer], () => {
+                        windContribution[layer] = EditorGUILayout.FloatField("Strength", windContribution[layer]);
+                    });
+                    applyWindScale[layer] = DrawToggleProperty(applyWindScale[layer], () => {
+                        windScale[layer] = DrawVector2Field("Scale", windScale[layer]);
+                    });
+                    applyWindSpeed[layer] = DrawToggleProperty(applyWindSpeed[layer], () => {
+                        windSpeed[layer] = DrawVector2Field("Speed", windSpeed[layer]);
+                    });
+                    applyWindSmoothness[layer] = DrawToggleProperty(applyWindSmoothness[layer], () => {
+                        windSmoothness[layer] = EditorGUILayout.Slider("Smoothness", windSmoothness[layer], 0f, 8f);
+                    });
+                });
+            }
 
             MGUI.Space8();
             MGUI.BoldLabel("Filtering Settings");
@@ -265,42 +386,112 @@ namespace Mochie {
             });
 
             MGUI.Space8();
-            MGUI.BoldLabel("AreaLit Settings");
+            MGUI.BoldLabel("Lightmapping Settings");
             MGUI.PropertyGroup(()=>{
-                applyAreaLitToggle = DrawToggleProperty(applyAreaLitToggle, () => {
-                    areaLitToggle = (ToggleOffOn)EditorGUILayout.EnumPopup("Enable", areaLitToggle);
+                applyDirMode = DrawToggleProperty(applyDirMode, () => {
+                    dirMode = (BakeryMode)EditorGUILayout.EnumPopup("Directional Mode", dirMode);
                 });
-                applyAreaLitSpecularOcclusion = DrawToggleProperty(applyAreaLitSpecularOcclusion, () => {
-                    areaLitSpecularOcclusion = (ToggleOffOn)EditorGUILayout.EnumPopup("Specular Occlusion", areaLitSpecularOcclusion);
+                applyLightmapSpecular = DrawToggleProperty(applyLightmapSpecular, () => {
+                    lightmapSpecular = (ToggleOffOn)EditorGUILayout.EnumPopup("Lightmap Specular", lightmapSpecular);
                 });
-                applyAreaLitStrength = DrawToggleProperty(applyAreaLitStrength, () => {
-                    areaLitStrength = EditorGUILayout.FloatField("Strength", areaLitStrength);
+                applyBicubicSampling = DrawToggleProperty(applyBicubicSampling, () => {
+                    bicubicSampling = (ToggleOffOn)EditorGUILayout.EnumPopup("Bicubic Sampling", bicubicSampling);
                 });
-                applyAreaLitRoughnessMultiplier = DrawToggleProperty(applyAreaLitRoughnessMultiplier, () => {
-                    areaLitRoughnessMultiplier = EditorGUILayout.FloatField("Roughness Multiplier", areaLitRoughnessMultiplier);
-                });
-                applyLightMesh = DrawToggleProperty(applyLightMesh, () => {
-                    lightMesh = DrawTextureField("Light Mesh", lightMesh, TextureDimension.Tex2D);
-                });
-                applyLightTex0 = DrawToggleProperty(applyLightTex0, () => {
-                    lightTex0 = DrawTextureField("Light Texture 0", lightTex0, TextureDimension.Tex2D);
-                });
-                applyLightTex1 = DrawToggleProperty(applyLightTex1, () => {
-                    lightTex1 = DrawTextureField("Light Texture 1", lightTex1, TextureDimension.Tex2D);
-                });
-                applyLightTex2 = DrawToggleProperty(applyLightTex2, () => {
-                    lightTex2 = DrawTextureField("Light Texture 2", lightTex2, TextureDimension.Tex2D);
-                });
-                applyLightTex3 = DrawToggleProperty(applyLightTex3, () => {
-                    lightTex3 = DrawTextureField("Light Texture 3", lightTex3, TextureDimension.Tex2DArray);
-                });
-                applyAreaLitOcclusion = DrawToggleProperty(applyAreaLitOcclusion, () => {
-                    areaLitOcclusion = DrawTextureField("Occlusion", areaLitOcclusion, TextureDimension.Tex2D);
-                });
-                applyAreaLitOcclusionUVSet = DrawToggleProperty(applyAreaLitOcclusionUVSet, () => {
-                    areaLitOcclusionUVSet = (AreaLitOcclusionUVSet)EditorGUILayout.EnumPopup("Occlusion UV Set", areaLitOcclusionUVSet);
+                applyNonLinearSH = DrawToggleProperty(applyNonLinearSH, () => {
+                    nonLinearSH = (ToggleOffOn)EditorGUILayout.EnumPopup("Nonlinear SH", nonLinearSH);
                 });
             });
+
+            MGUI.Space8();
+            MGUI.BoldLabel("Light Volume Settings");
+            MGUI.PropertyGroup(()=>{
+                applyLightVolumes = DrawToggleProperty(applyLightVolumes, () => {
+                    lightVolumes = (ToggleOffOn)EditorGUILayout.EnumPopup("Enable", lightVolumes);
+                });
+                applyLightVolumeStrength = DrawToggleProperty(applyLightVolumeStrength, () => {
+                    lightVolumeStrength = EditorGUILayout.Slider("Strength", lightVolumeStrength, 0f, 1f);
+                });
+                applyAdditiveLightVolumes = DrawToggleProperty(applyAdditiveLightVolumes, () => {
+                    additiveLightVolumes = (ToggleOffOn)EditorGUILayout.EnumPopup("Additive Volumes", additiveLightVolumes);
+                });
+                applyAdditiveLightVolumeStrength = DrawToggleProperty(applyAdditiveLightVolumeStrength, () => {
+                    additiveLightVolumeStrength = EditorGUILayout.FloatField("Additive Strength", additiveLightVolumeStrength);
+                });
+                applyLightVolumeSpecularity = DrawToggleProperty(applyLightVolumeSpecularity, () => {
+                    lightVolumeSpecularity = (ToggleOffOn)EditorGUILayout.EnumPopup("Specular Highlights", lightVolumeSpecularity);
+                });
+                applyLightVolumeSpecularityStrength = DrawToggleProperty(applyLightVolumeSpecularityStrength, () => {
+                    lightVolumeSpecularityStrength = EditorGUILayout.FloatField("Specular Strength", lightVolumeSpecularityStrength);
+                });
+                applyLightVolumeBias = DrawToggleProperty(applyLightVolumeBias, () => {
+                    lightVolumeBias = EditorGUILayout.FloatField("Bias", lightVolumeBias);
+                });
+            });
+
+            if (HasAreaLit()){
+                MGUI.Space8();
+                MGUI.BoldLabel("AreaLit Settings");
+                MGUI.PropertyGroup(()=>{
+                    applyAreaLitToggle = DrawToggleProperty(applyAreaLitToggle, () => {
+                        areaLitToggle = (ToggleOffOn)EditorGUILayout.EnumPopup("Enable", areaLitToggle);
+                    });
+                    applyAreaLitStrength = DrawToggleProperty(applyAreaLitStrength, () => {
+                        areaLitStrength = EditorGUILayout.FloatField("Strength", areaLitStrength);
+                    });
+                    applyAreaLitRoughnessMultiplier = DrawToggleProperty(applyAreaLitRoughnessMultiplier, () => {
+                        areaLitRoughnessMultiplier = EditorGUILayout.FloatField("Roughness Multiplier", areaLitRoughnessMultiplier);
+                    });
+                    applyAreaLitSpecularOcclusion = DrawToggleProperty(applyAreaLitSpecularOcclusion, () => {
+                        areaLitSpecularOcclusion = (ToggleOffOn)EditorGUILayout.EnumPopup("Specular Occlusion", areaLitSpecularOcclusion);
+                    });
+                    applyLightMesh = DrawToggleProperty(applyLightMesh, () => {
+                        lightMesh = DrawTextureField("Light Mesh", lightMesh, TextureDimension.Tex2D);
+                    });
+                    applyLightTex0 = DrawToggleProperty(applyLightTex0, () => {
+                        lightTex0 = DrawTextureField("Light Texture 0", lightTex0, TextureDimension.Tex2D);
+                    });
+                    applyLightTex1 = DrawToggleProperty(applyLightTex1, () => {
+                        lightTex1 = DrawTextureField("Light Texture 1", lightTex1, TextureDimension.Tex2D);
+                    });
+                    applyLightTex2 = DrawToggleProperty(applyLightTex2, () => {
+                        lightTex2 = DrawTextureField("Light Texture 2", lightTex2, TextureDimension.Tex2D);
+                    });
+                    applyLightTex3 = DrawToggleProperty(applyLightTex3, () => {
+                        lightTex3 = DrawTextureField("Light Texture 3", lightTex3, TextureDimension.Tex2DArray);
+                    });
+                    applyAreaLitOcclusion = DrawToggleProperty(applyAreaLitOcclusion, () => {
+                        areaLitOcclusion = DrawTextureField("Occlusion", areaLitOcclusion, TextureDimension.Tex2D);
+                    });
+                    applyAreaLitOcclusionUVSet = DrawToggleProperty(applyAreaLitOcclusionUVSet, () => {
+                        areaLitOcclusionUVSet = (AreaLitOcclusionUVSet)EditorGUILayout.EnumPopup("Occlusion UV Set", areaLitOcclusionUVSet);
+                    });
+                });
+            }
+
+            if (HasLTCGI()){
+                MGUI.Space8();
+                MGUI.BoldLabel("LTCGI Settings");
+                MGUI.PropertyGroup(()=>{
+                    applyLTCGIToggle = DrawToggleProperty(applyLTCGIToggle, () => {
+                        ltcgiToggle = (ToggleOffOn)EditorGUILayout.EnumPopup("Enable", ltcgiToggle);
+                    });
+                    applyLTCGIStrength = DrawToggleProperty(applyLTCGIStrength, () => {
+                        ltcgiStrength = EditorGUILayout.FloatField("Strength", ltcgiStrength);
+                    });
+                    applyLTCGIRoughness = DrawToggleProperty(applyLTCGIRoughness, () => {
+                        ltcgiRoughness = EditorGUILayout.FloatField("Roughness Multiplier", ltcgiRoughness);
+                    });
+                    applyLTCGISpecularOcclusion = DrawToggleProperty(applyLTCGISpecularOcclusion, () => {
+                        ltcgiSpecularOcclusion = (ToggleOffOn)EditorGUILayout.EnumPopup("Specular Occlusion", ltcgiSpecularOcclusion);
+                    });
+                    applyLTCGIDiffuseColor = DrawToggleProperty(applyLTCGIDiffuseColor, () => {
+                        ltcgiDiffuseColor = EditorGUILayout.ColorField("Diffuse Color", ltcgiDiffuseColor);
+                    });
+                    applyLTCGISpecularColor = DrawToggleProperty(applyLTCGISpecularColor, () => {
+                        ltcgiSpecularColor = EditorGUILayout.ColorField("Specular Color", ltcgiSpecularColor);
+                    });
+                });
+            }
             EditorGUILayout.EndScrollView();
 
             MGUI.Space4();
@@ -315,56 +506,78 @@ namespace Mochie {
         void ApplyAllSettings(){
             List<Material> materials = new List<Material>();
             materials.AddRange(standardMaterials);
-            materials.AddRange(standardLiteMaterials);
             materials.AddRange(standardMobileMaterials);
             materials = materials.Where(m => m != null).Distinct().ToList();
 
             if (materials.Count > 0)
                 Undo.RecordObjects(materials.ToArray(), "Apply Standard Shader Settings");
 
+            bool hasAreaLit = HasAreaLit();
+            bool hasLTCGI = HasLTCGI();
             foreach (Material m in materials){
                 // Specular Settings
                 if (applyShadingModel)
                     m.SetInt("_ShadingModel", (int)shadingModel);
-                if (applyReflToggle){
-                    m.SetInt("_ReflectionsToggle", (int)reflToggle);
-                    MGUI.SetKeyword(m, "_REFLECTIONS_ON", (int)reflToggle == 1);
-                }
                 if (applySpecToggle){
                     m.SetInt("_SpecularHighlightsToggle", (int)specToggle);
                     MGUI.SetKeyword(m, "_SPECULAR_HIGHLIGHTS_ON", (int)specToggle == 1);
                 }
+                if (applyReflToggle){
+                    m.SetInt("_ReflectionsToggle", (int)reflToggle);
+                    MGUI.SetKeyword(m, "_REFLECTIONS_ON", (int)reflToggle == 1 || m.GetInt("_MirrorReflectionsToggle") == 1);
+                }
 
-                // Bakery Settings
-                if (applyDirMode){
-                    m.SetInt("_BakeryMode", (int)dirMode);
-                    MGUI.SetKeyword(m, "BAKERY_SH", dirMode == BakeryMode.SH);
-                    MGUI.SetKeyword(m, "BAKERY_RNM", dirMode == BakeryMode.RNM);
-                    MGUI.SetKeyword(m, "BAKERY_MONOSH", dirMode == BakeryMode.MonoSH);
-                }
-                if (applyBicubicSampling){
-                    m.SetInt("_BicubicSampling", (int)bicubicSampling);
-                    MGUI.SetKeyword(m, "_BICUBIC_SAMPLING_ON", (int)bicubicSampling == 1);
-                }
-                if (applyNonLinearSH){
-                    m.SetInt("_BAKERY_SHNONLINEAR", (int)nonLinearSH);
-                    MGUI.SetKeyword(m, "BAKERY_SHNONLINEAR", (int)nonLinearSH == 1);
-                }
-                if (applyLightmapSpecular){
-                    m.SetInt("_BAKERY_LMSPEC", (int)lightmapSpecular);
-                    MGUI.SetKeyword(m, "BAKERY_LMSPEC", (int)lightmapSpecular == 1);
-                }
-                if (applyAdditiveLightVolumes){
-                    m.SetInt("_AdditiveLightVolumesToggle", (int)additiveLightVolumes);
+                // Vertex Manipulation Settings
+                if (m.shader.name == "Mochie/Standard"){
+                    if (applyVertexManipulation){
+                        m.SetInt("_VertexManipulationToggle", (int)vertexManipulation);
+                        MGUI.SetKeyword(m, "_VERTEX_MANIPULATION_ON", (int)vertexManipulation == 1);
+                    }
+                    if (applyVertexMask)
+                        m.SetTexture("_VertexMask", vertexMask);
+                    if (applyVertexMaskChannel)
+                        m.SetInt("_VertexMaskChannel", (int)vertexMaskChannel);
+                    if (applyVertexRotationStatic)
+                        m.SetVector("_VertexRotationStatic", vertexRotationStatic);
+                    if (applyVertexRotationAnimated)
+                        m.SetVector("_VertexRotationAnimated", vertexRotationAnimated);
+                    if (applyVertexOffset)
+                        m.SetVector("_VertexOffset", vertexOffset);
+                    if (applyWindToggle)
+                        m.SetInt("_WindToggle", (int)windToggle);
+                    if (applyWindNoiseTex)
+                        m.SetTexture("_WindNoiseTex", windNoiseTex);
+                    if (applyWindMaskingMode)
+                        m.SetInt("_WindMaskingMode", (int)windMaskingMode);
+                    if (applyWindSymmetry)
+                        m.SetInt("_WindSymmetry", (int)windSymmetry);
+                    if (applyWindLayers)
+                        m.SetFloat("_WindLayers", windLayers);
+                    if (applyWindDirection)
+                        m.SetVector("_WindDirection", windDirection);
+                    if (applyWindStrength)
+                        m.SetFloat("_WindStrength", windStrength);
+                    for (int i = 0; i < 3; i++){
+                        if (applyWindContribution[i])
+                            m.SetFloat("_WindContribution" + i, windContribution[i]);
+                        if (applyWindScale[i])
+                            m.SetVector("_WindScale" + i, windScale[i]);
+                        if (applyWindSpeed[i])
+                            m.SetVector("_WindSpeed" + i, windSpeed[i]);
+                        if (applyWindSmoothness[i])
+                            m.SetFloat("_WindSmoothness" + i, windSmoothness[i]);
+                    }
                 }
 
                 // Filtering Settings
-                if (applyFilteringToggle)
+                if (applyFilteringToggle){
                     m.SetInt("_Filtering", (int)filteringToggle);
-                if (applyFilteringHue)
-                    m.SetFloat("_HuePost", filteringHue);
+                    MGUI.SetKeyword(m, "_FILTERING_ON", (int)filteringToggle == 1);
+                }
                 if (applyHueMode)
                     m.SetFloat("_HueMode", (int)hueMode);
+                if (applyFilteringHue)
+                    m.SetFloat("_HuePost", filteringHue);
                 if (applyFilteringSat)
                     m.SetFloat("_SaturationPost", filteringSat);
                 if (applyFilteringBright)
@@ -374,35 +587,92 @@ namespace Mochie {
                 if (applyFilteringACES)
                     m.SetFloat("_ACES", filteringACES);
 
-                // AreaLit Settings
-                if (applyAreaLitToggle){
-                    m.SetInt("_AreaLitToggle", (int)areaLitToggle);
-                    MGUI.SetKeyword(m, "_AREALIT_ON", (int)areaLitToggle == 1);
+                // Bakery Settings
+                if (applyDirMode){
+                    m.SetInt("_BakeryMode", (int)dirMode);
+                    MGUI.SetKeyword(m, "BAKERY_SH", dirMode == BakeryMode.SH);
+                    MGUI.SetKeyword(m, "BAKERY_RNM", dirMode == BakeryMode.RNM);
+                    MGUI.SetKeyword(m, "BAKERY_MONOSH", dirMode == BakeryMode.MonoSH);
                 }
-                if (applyAreaLitSpecularOcclusion)
-                    m.SetInt("_AreaLitSpecularOcclusion", (int)areaLitSpecularOcclusion);
-                if (applyAreaLitStrength)
-                    m.SetFloat("_AreaLitStrength", areaLitStrength);
-                if (applyAreaLitRoughnessMultiplier)
-                    m.SetFloat("_AreaLitRoughnessMultiplier", areaLitRoughnessMultiplier);
-                if (applyLightMesh)
-                    m.SetTexture("_LightMesh", lightMesh);
-                if (applyLightTex0)
-                    m.SetTexture("_LightTex0", lightTex0);
-                if (applyLightTex1)
-                    m.SetTexture("_LightTex1", lightTex1);
-                if (applyLightTex2)
-                    m.SetTexture("_LightTex2", lightTex2);
-                if (applyLightTex3)
-                    m.SetTexture("_LightTex3", lightTex3);
-                if (applyAreaLitOcclusion)
-                    m.SetTexture("_AreaLitOcclusion", areaLitOcclusion);
-                if (applyAreaLitOcclusionUVSet)
-                    m.SetInt("_AreaLitOcclusionUVSet", (int)areaLitOcclusionUVSet);
+                if (applyLightmapSpecular){
+                    m.SetInt("_BAKERY_LMSPEC", (int)lightmapSpecular);
+                    MGUI.SetKeyword(m, "BAKERY_LMSPEC", (int)lightmapSpecular == 1);
+                }
+                if (applyBicubicSampling){
+                    m.SetInt("_BicubicSampling", (int)bicubicSampling);
+                    MGUI.SetKeyword(m, "_BICUBIC_SAMPLING_ON", (int)bicubicSampling == 1);
+                }
+                if (applyNonLinearSH){
+                    m.SetInt("_BAKERY_SHNONLINEAR", (int)nonLinearSH);
+                    MGUI.SetKeyword(m, "BAKERY_SHNONLINEAR", (int)nonLinearSH == 1);
+                }
+
+                // Light Volume Settings
+                if (applyLightVolumes){
+                    m.SetInt("_LightVolumesToggle", (int)lightVolumes);
+                    MGUI.SetKeyword(m, "_LIGHTVOLUMES_ON", (int)lightVolumes == 1);
+                }
+                if (applyLightVolumeStrength)
+                    m.SetFloat("_LightVolumeStrength", lightVolumeStrength);
+                if (applyAdditiveLightVolumes)
+                    m.SetInt("_AdditiveLightVolumesToggle", (int)additiveLightVolumes);
+                if (applyAdditiveLightVolumeStrength)
+                    m.SetFloat("_AdditiveLightVolumeStrength", additiveLightVolumeStrength);
+                if (applyLightVolumeSpecularity)
+                    m.SetInt("_LightVolumeSpecularity", (int)lightVolumeSpecularity);
+                if (applyLightVolumeSpecularityStrength)
+                    m.SetFloat("_LightVolumeSpecularityStrength", lightVolumeSpecularityStrength);
+                if (applyLightVolumeBias)
+                    m.SetFloat("_LightVolumeBias", lightVolumeBias);
+
+                // AreaLit Settings
+                if (hasAreaLit){
+                    if (applyAreaLitToggle){
+                        m.SetInt("_AreaLitToggle", (int)areaLitToggle);
+                        MGUI.SetKeyword(m, "_AREALIT_ON", (int)areaLitToggle == 1);
+                    }
+                    if (applyAreaLitStrength)
+                        m.SetFloat("_AreaLitStrength", areaLitStrength);
+                    if (applyAreaLitRoughnessMultiplier)
+                        m.SetFloat("_AreaLitRoughnessMultiplier", areaLitRoughnessMultiplier);
+                    if (applyAreaLitSpecularOcclusion)
+                        m.SetInt("_AreaLitSpecularOcclusion", (int)areaLitSpecularOcclusion);
+                    if (applyLightMesh)
+                        m.SetTexture("_LightMesh", lightMesh);
+                    if (applyLightTex0)
+                        m.SetTexture("_LightTex0", lightTex0);
+                    if (applyLightTex1)
+                        m.SetTexture("_LightTex1", lightTex1);
+                    if (applyLightTex2)
+                        m.SetTexture("_LightTex2", lightTex2);
+                    if (applyLightTex3)
+                        m.SetTexture("_LightTex3", lightTex3);
+                    if (applyAreaLitOcclusion)
+                        m.SetTexture("_AreaLitOcclusion", areaLitOcclusion);
+                    if (applyAreaLitOcclusionUVSet)
+                        m.SetInt("_AreaLitOcclusionUVSet", (int)areaLitOcclusionUVSet);
+                }
+
+                // LTCGI Settings
+                if (hasLTCGI){
+                    if (applyLTCGIToggle){
+                        m.SetInt("_LTCGI", (int)ltcgiToggle);
+                        MGUI.SetKeyword(m, "LTCGI", (int)ltcgiToggle == 1);
+                    }
+                    if (applyLTCGIStrength)
+                        m.SetFloat("_LTCGIStrength", ltcgiStrength);
+                    if (applyLTCGIRoughness)
+                        m.SetFloat("_LTCGIRoughness", ltcgiRoughness);
+                    if (applyLTCGISpecularOcclusion)
+                        m.SetInt("_LTCGISpecularOcclusion", (int)ltcgiSpecularOcclusion);
+                    if (applyLTCGIDiffuseColor)
+                        m.SetColor("_LTCGI_DiffuseColor", ltcgiDiffuseColor);
+                    if (applyLTCGISpecularColor)
+                        m.SetColor("_LTCGI_SpecularColor", ltcgiSpecularColor);
+                }
             }
         }
 
-        // Swap through a MaterialEditor so the new shader's AssignNewShaderToMaterial runs (texture transfer, keywords, blend mode)
         void SwapShader(Material m, Shader newShader){
             if (m == null || newShader == null || m.shader == newShader)
                 return;
@@ -421,40 +691,10 @@ namespace Mochie {
             EditorUtility.SetDirty(m);
         }
 
-        void MigrateFromStandardToLite(){
-            if (standardMaterials != null && standardMaterials.Count > 0){
-                Undo.RecordObjects(standardMaterials.ToArray(), "Swap Shaders");
-                foreach(Material m in standardMaterials){
-                    SwapShader(m, standardLiteShader);
-                }
-            }
-            RefreshMaterials();
-        }
-
         void MigrateFromStandardToMobile(){
             if (standardMaterials != null && standardMaterials.Count > 0){
                 Undo.RecordObjects(standardMaterials.ToArray(), "Swap Shaders");
                 foreach(Material m in standardMaterials){
-                    SwapShader(m, standardMobileShader);
-                }
-            }
-            RefreshMaterials();
-        }
-
-        void MigrateFromLiteToStandard(){
-            if (standardLiteMaterials != null && standardLiteMaterials.Count > 0){
-                Undo.RecordObjects(standardLiteMaterials.ToArray(), "Swap Shaders");
-                foreach(Material m in standardLiteMaterials){
-                    SwapShader(m, standardShader);
-                }
-            }
-            RefreshMaterials();
-        }
-
-        void MigrateFromLiteToMobile(){
-            if (standardLiteMaterials != null && standardLiteMaterials.Count > 0){
-                Undo.RecordObjects(standardLiteMaterials.ToArray(), "Swap Shaders");
-                foreach(Material m in standardLiteMaterials){
                     SwapShader(m, standardMobileShader);
                 }
             }
@@ -471,31 +711,11 @@ namespace Mochie {
             RefreshMaterials();
         }
 
-        void MigrateFromMobileToLite(){
-            if (standardMobileMaterials != null && standardMobileMaterials.Count > 0){
-                Undo.RecordObjects(standardMobileMaterials.ToArray(), "Swap Shaders");
-                foreach(Material m in standardMobileMaterials){
-                    SwapShader(m, standardLiteShader);
-                }
-            }
-            RefreshMaterials();
-        }
-
         void MigrateFromUnityStandardToStandard(){
             if (standardUnityMaterials != null && standardUnityMaterials.Count > 0){
                 Undo.RecordObjects(standardUnityMaterials.ToArray(), "Swap Shaders");
                 foreach (Material m in standardUnityMaterials){
                     SwapShader(m, standardShader);
-                }
-            }
-            RefreshMaterials();
-        }
-
-        void MigrateFromUnityStandardToLite(){
-            if (standardUnityMaterials != null && standardUnityMaterials.Count > 0){
-                Undo.RecordObjects(standardUnityMaterials.ToArray(), "Swap Shaders");
-                foreach (Material m in standardUnityMaterials){
-                    SwapShader(m, standardLiteShader);
                 }
             }
             RefreshMaterials();
@@ -521,16 +741,6 @@ namespace Mochie {
             RefreshMaterials();
         }
 
-        void MigrateFromFilamentedToLite(){
-            if (filamentedMaterials != null && filamentedMaterials.Count > 0){
-                Undo.RecordObjects(filamentedMaterials.ToArray(), "Swap Shaders");
-                foreach (Material m in filamentedMaterials){
-                    SwapShader(m, standardLiteShader);
-                }
-            }
-            RefreshMaterials();
-        }
-
         void MigrateFromFilamentedToMobile(){
             if (filamentedMaterials != null && filamentedMaterials.Count > 0){
                 Undo.RecordObjects(filamentedMaterials.ToArray(), "Swap Shaders");
@@ -544,7 +754,6 @@ namespace Mochie {
         void ApplyDebugView(){
             List<Material> materials = new List<Material>();
             materials.AddRange(standardMaterials);
-            materials.AddRange(standardLiteMaterials);
             materials.AddRange(standardMobileMaterials);
             if (materials.Count > 0)
                 Undo.RecordObjects(materials.ToArray(), "Apply Debug View");
@@ -556,11 +765,10 @@ namespace Mochie {
         void RestoreDefaultTextures(){
             List<Material> materials = new List<Material>();
             materials.AddRange(standardMaterials);
-            materials.AddRange(standardLiteMaterials);
             materials.AddRange(standardMobileMaterials);
             if (materials.Count > 0)
                 Undo.RecordObjects(materials.ToArray(), "Restore Default Textures");
-            string texFolder = "Assets/Mochie/Unity/Textures/";
+            string texFolder = "Packages/com.mochie.shaders/Unity/Textures/";
             Texture dfgTex = AssetDatabase.LoadAssetAtPath(texFolder + "dfg-multiscatter.exr", typeof(Texture)) as Texture;
             Texture rainSheetTex = AssetDatabase.LoadAssetAtPath(texFolder + "Glass_Rain_Texturesheet.png", typeof(Texture)) as Texture;
             Texture defaultTex = AssetDatabase.LoadAssetAtPath(texFolder + "White Swatch (Primary).png", typeof(Texture)) as Texture;
@@ -589,7 +797,6 @@ namespace Mochie {
             sceneMaterials.Clear();
             standardMaterials.Clear();
             filamentedMaterials.Clear();
-            standardLiteMaterials.Clear();
             standardMobileMaterials.Clear();
             standardUnityMaterials.Clear();
         }
@@ -611,9 +818,6 @@ namespace Mochie {
                     string shaderName = m.shader.name;
                     if (shaderName == "Mochie/Standard"){
                         standardMaterials.Add(m);
-                    }
-                    else if (shaderName == "Mochie/Standard (Lite)" || shaderName == "Mochie/Standard Lite"){
-                        standardLiteMaterials.Add(m);
                     }
                     else if (shaderName == "Mochie/Standard Mobile"){
                         standardMobileMaterials.Add(m);
@@ -642,8 +846,10 @@ namespace Mochie {
         }
 
         void HandleDebugView(Material m){
-            m.SetFloat(MaterialDebugModeID, globalDebugFlags == Mochie.DebugFlags.None ? 0 : 1);
+            bool debugOn = globalDebugFlags != Mochie.DebugFlags.None;
+            m.SetFloat(MaterialDebugModeID, debugOn ? 1 : 0);
             m.SetInteger(DebugFlagID, (int)globalDebugFlags);
+            MGUI.SetKeyword(m, "_MATERIAL_DEBUG_ON", debugOn);
         }
     }
 }

@@ -11,6 +11,7 @@ namespace Mochie {
             Standard,
             StandardToggle,
             StandardButton,
+            StandardToggleButton,
             Thin,
             ThinToggle,
             ThinShort,
@@ -19,46 +20,68 @@ namespace Mochie {
             ThinLongToggle
         };
 
-        // Foldout contents slide open and closed. Every DoFoldout/BeginFoldout block must be
-        // followed by EndFoldout(), whether the foldout is open or not, to close its fade group.
         public static float animSpeed = 10f;
 
         public static bool DoFoldout(Dictionary<Material, Toggles> foldouts, Material mat, string header, Style style){
             Toggles toggles = foldouts[mat];
             int index = toggles.IndexOf(header);
+            TabClipboard.BeginTab(toggles, index, mat, groups.Count);
+            docsURL = toggles.GetDocsURL(header);
+            string label = GetLabel(header);
             bool state = false;
             switch(style){
-                case Style.Standard: state = Foldout(header, toggles.GetState(index)); break;
-                case Style.Thin: state = FoldoutThin(header, toggles.GetState(index)); break;
-                case Style.ThinShort: state = FoldoutThinShort(header, toggles.GetState(index)); break;
-                case Style.ThinLong: state = FoldoutThinLong(header, toggles.GetState(index)); break;
+                case Style.Standard: state = Foldout(label, toggles.GetState(index)); break;
+                case Style.Thin: state = FoldoutThin(label, toggles.GetState(index)); break;
+                case Style.ThinShort: state = FoldoutThinShort(label, toggles.GetState(index)); break;
+                case Style.ThinLong: state = FoldoutThinLong(label, toggles.GetState(index)); break;
                 default: MGUI.DisplayError("INVALID STYLE SELECTION"); break;
             }
 
             toggles.SetState(index, state);
+            DoHeaderMenu(toggles, index, mat, header);
             return BeginFoldout(toggles, index);
         }
 
         public static bool DoFoldout(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, MaterialProperty toggleProp, string header, Style style){
             Toggles toggles = foldouts[mat];
             int index = toggles.IndexOf(header);
+            TabClipboard.BeginTab(toggles, index, mat, groups.Count);
+            docsURL = toggles.GetDocsURL(header);
+            TabClipboard.Record(toggleProp);
+            string label = GetLabel(header);
             bool state = false;
             switch(style){
-                case Style.StandardToggle: state = FoldoutToggle(header, toggles.GetState(index), me, toggleProp); break;
-                case Style.ThinToggle: state = FoldoutThinToggle(header, toggles.GetState(index), me, toggleProp); break;
-                case Style.ThinShortToggle: state = FoldoutThinShortToggle(header, toggles.GetState(index), me, toggleProp); break;
-                case Style.ThinLongToggle: state = FoldoutThinLongToggle(header, toggles.GetState(index), me, toggleProp); break;
+                case Style.StandardToggle: state = FoldoutToggle(label, toggles.GetState(index), me, toggleProp); break;
+                case Style.ThinToggle: state = FoldoutThinToggle(label, toggles.GetState(index), me, toggleProp); break;
+                case Style.ThinShortToggle: state = FoldoutThinShortToggle(label, toggles.GetState(index), me, toggleProp); break;
+                case Style.ThinLongToggle: state = FoldoutThinLongToggle(label, toggles.GetState(index), me, toggleProp); break;
                 default: MGUI.DisplayError("INVALID STYLE SELECTION"); break;
             }
 
             toggles.SetState(index, state);
+            DoHeaderMenu(toggles, index, mat, header);
             return BeginFoldout(toggles, index);
         }
 
-        // Draws the header only, since its buttons have to be drawn before the contents start. Open the contents with BeginFoldout.
+        // "Tab/Sub Tab" keys keep sub tabs with the same name apart, and only the last part is drawn
+        static string GetLabel(string header) => header.Substring(header.LastIndexOf('/') + 1);
+
+        public static bool DoEmissionFoldout(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, string header){
+            Toggles toggles = foldouts[mat];
+            int index = toggles.IndexOf(header);
+            TabClipboard.BeginTab(toggles, index, mat, groups.Count);
+            docsURL = toggles.GetDocsURL(header);
+            TabClipboard.Record(TabClipboard.MaterialSettings.GlobalIllumination);
+            toggles.SetState(index, FoldoutEmissionToggle(header, toggles.GetState(index), me));
+            DoHeaderMenu(toggles, index, mat, header);
+            return BeginFoldout(toggles, index);
+        }
+
         public static void DoFoldout(Dictionary<Material, Toggles> foldouts, Material mat, string header, int buttonCount, Style style){
             Toggles toggles = foldouts[mat];
             int index = toggles.IndexOf(header);
+            TabClipboard.BeginTab(toggles, index, mat, groups.Count);
+            docsURL = toggles.GetDocsURL(header);
             bool state = false;
             switch(style){
                 case Style.StandardButton: state = FoldoutButton(header, toggles.GetState(index), buttonCount); break;
@@ -66,6 +89,23 @@ namespace Mochie {
             }
 
             toggles.SetState(index, state);
+            DoHeaderMenu(toggles, index, mat, header);
+        }
+
+        public static void DoFoldout(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, MaterialProperty toggleProp, string header, int buttonCount, Style style){
+            Toggles toggles = foldouts[mat];
+            int index = toggles.IndexOf(header);
+            TabClipboard.BeginTab(toggles, index, mat, groups.Count);
+            docsURL = toggles.GetDocsURL(header);
+            TabClipboard.Record(toggleProp);
+            bool state = false;
+            switch(style){
+                case Style.StandardToggleButton: state = FoldoutToggleButton(header, toggles.GetState(index), me, toggleProp, buttonCount); break;
+                default: MGUI.DisplayError("INVALID STYLE SELECTION"); break;
+            }
+
+            toggles.SetState(index, state);
+            DoHeaderMenu(toggles, index, mat, header);
         }
 
         public static bool BeginFoldout(Dictionary<Material, Toggles> foldouts, Material mat, string header){
@@ -73,20 +113,24 @@ namespace Mochie {
             return BeginFoldout(toggles, toggles.IndexOf(header));
         }
 
-        // While sliding, Unity's fade group clips its contents to its layout rect, cutting off the edges of nested
-        // tab headers since they're drawn wider than the layout. Swap that clip for a wider one in the same spot,
-        // offset so the contents stay put. Done with clips rather than layout so nothing around it moves.
         const float slideBleed = 10f;
-        static Stack<bool> slidingGroups = new Stack<bool>();
+
+        enum Group { Fade, Sliding, Hidden }
+        static Stack<Group> groups = new Stack<Group>();
 
         static bool BeginFoldout(Toggles toggles, int index){
             float fade = toggles.GetFade(index);
+            if (fade == 0f && TabClipboard.recording){
+                groups.Push(Group.Hidden);
+                GUILayout.BeginArea(new Rect(-100000f, -100000f, EditorGUIUtility.currentViewWidth, 100000f));
+                return true;
+            }
+
             bool sliding = fade > 0f && fade < 1f;
-            slidingGroups.Push(sliding);
+            groups.Push(sliding ? Group.Sliding : Group.Fade);
             if (!sliding)
                 return EditorGUILayout.BeginFadeGroup(fade);
 
-            // A plain vertical group around a single child takes on its rect and margins, so this only reports the fade group's rect
             Rect rect = EditorGUILayout.BeginVertical();
             bool visible = EditorGUILayout.BeginFadeGroup(fade);
             GUI.EndGroup();
@@ -96,22 +140,58 @@ namespace Mochie {
         }
 
         public static void EndFoldout(){
-            // Pops our wider clip in place of the fade group's own
-            EditorGUILayout.EndFadeGroup();
-            if (slidingGroups.Pop())
-                EditorGUILayout.EndVertical();
+            Group group = groups.Pop();
+            if (group == Group.Hidden){
+                GUILayout.EndArea();
+            }
+            else {
+                EditorGUILayout.EndFadeGroup();
+                if (group == Group.Sliding)
+                    EditorGUILayout.EndVertical();
+            }
+            TabClipboard.EndTab(groups.Count);
         }
 
-        public static bool DoFoldoutButton(GUIContent content, float offset){
+        static bool headerRightClicked;
+
+        static void CheckHeaderRightClick(Rect headerRect){
+            Event evt = Event.current;
+            if (evt.type == EventType.ContextClick && headerRect.Contains(evt.mousePosition)){
+                headerRightClicked = true;
+                evt.Use();
+            }
+        }
+
+        static string docsURL;
+        static GUIContent docsIcon;
+
+        static Rect DoDocsButton(Rect headerRect){
+            string url = docsURL;
+            docsURL = null;
+            if (url == null)
+                return headerRect;
+            if (docsIcon == null)
+                docsIcon = new GUIContent(EditorGUIUtility.IconContent("_Help").image, "Open this tab's documentation in your browser.");
+            Rect buttonRect = new Rect(headerRect.xMax - 20f, headerRect.y + (headerRect.height - 16f) * 0.5f, 16f, 16f);
+            if (GUI.Button(buttonRect, docsIcon, EditorStyles.iconButton))
+                Application.OpenURL(url);
+            headerRect.xMax = buttonRect.x;
+            return headerRect;
+        }
+
+        static void DoHeaderMenu(Toggles toggles, int index, Material mat, string header){
+            if (headerRightClicked){
+                headerRightClicked = false;
+                TabClipboard.ShowMenu(toggles, index, mat, header);
+            }
+        }
+
+        static Rect buttonHeaderRect;
+
+        public static bool DoFoldoutButton(GUIContent content, float offset, bool visible = true){
             float buttonSize = 25f;
-            GUILayout.Space(-buttonSize);
-            Rect buttonRect = EditorGUILayout.GetControlRect();
-            buttonRect.x = MGUI.GetInspectorWidth()+offset;
-            buttonRect.width = buttonSize;
-            buttonRect.height = buttonSize;
-            bool button = GUI.Button(buttonRect, content);
-            GUILayout.Space(3);
-            return button;
+            Rect buttonRect = new Rect(buttonHeaderRect.xMax-35f+offset, buttonHeaderRect.y-1f, buttonSize, buttonSize);
+            return visible && GUI.Button(buttonRect, content);
         }
 
         public static void DrawHeaderRect(Rect headerRect){
@@ -134,11 +214,10 @@ namespace Mochie {
             return headerRect;
         }
 
-        public static Rect GetHeaderRectButton(float shortenAmount){
-            Rect headerRect = EditorGUILayout.GetControlRect();
-            headerRect.x -= 10f;
-            headerRect.width -= shortenAmount;
-            headerRect.height += 5f;
+        public static Rect GetHeaderRectButtons(int buttonCount){
+            Rect headerRect = GetHeaderRect();
+            buttonHeaderRect = headerRect;
+            headerRect.width -= 24f * buttonCount;
             return headerRect;
         }
 
@@ -170,7 +249,7 @@ namespace Mochie {
             // Rect arrowRect = new Rect(rect.x-2f, rect.y+10f, 0f, 0f);
             // if (evt.rawType == EventType.Repaint)
             //     EditorStyles.foldout.Draw(arrowRect, false, false, display, false);
-            if (evt.rawType == EventType.MouseDown && rect.Contains(evt.mousePosition)){
+            if (evt.rawType == EventType.MouseDown && evt.button == 0 && rect.Contains(evt.mousePosition)){
                 display = !display;
                 evt.Use();
             }
@@ -181,6 +260,8 @@ namespace Mochie {
         public static bool Foldout(string header, bool display){
             Rect headerRect = GetHeaderRect();
             DrawHeaderRect(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-18);
             EditorGUILayout.LabelField(header, EditorStyles.boldLabel);
             GUILayout.Space(25);
@@ -188,13 +269,10 @@ namespace Mochie {
         }
 
         public static bool FoldoutButton(string header, bool display, int buttonCount){
-            Rect headerRect;
-            switch (buttonCount){
-                case 1: headerRect = GetHeaderRectButton(12f); break;
-                case 2: headerRect = GetHeaderRectButton(36f); break;
-                default: headerRect = GetHeaderRect(); break;
-            }
+            Rect headerRect = GetHeaderRectButtons(buttonCount);
             DrawHeaderRect(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-18);
             EditorGUILayout.LabelField(header, EditorStyles.boldLabel);
             GUILayout.Space(25);
@@ -204,6 +282,8 @@ namespace Mochie {
         public static bool FoldoutToggle(string header, bool display, MaterialEditor me, MaterialProperty toggleProp){
             Rect headerRect = GetHeaderRect();
             DrawHeaderRect(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-18);
             EditorGUILayout.LabelField(header, EditorStyles.boldLabel);
             GUILayout.Space(-19);
@@ -212,9 +292,40 @@ namespace Mochie {
             return ToggleFoldout(display, headerRect, -23);
         }
 
+        public static bool FoldoutToggleButton(string header, bool display, MaterialEditor me, MaterialProperty toggleProp, int buttonCount){
+            Rect headerRect = GetHeaderRectButtons(buttonCount);
+            DrawHeaderRect(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
+            GUILayout.Space(-18);
+            EditorGUILayout.LabelField(header, EditorStyles.boldLabel);
+            GUILayout.Space(-19);
+            me.ShaderProperty(toggleProp, " ");
+            GUILayout.Space(24);
+            return ToggleFoldout(display, headerRect, -23);
+        }
+
+        public static bool FoldoutEmissionToggle(string header, bool display, MaterialEditor me){
+            Rect headerRect = GetHeaderRect();
+            DrawHeaderRect(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
+            GUILayout.Space(-18);
+            EditorGUILayout.LabelField(header, EditorStyles.boldLabel);
+            GUILayout.Space(-21);
+            Color contentColor = GUI.contentColor;
+            GUI.contentColor = Color.clear;
+            me.EmissionEnabledProperty();
+            GUI.contentColor = contentColor;
+            GUILayout.Space(24);
+            return ToggleFoldout(display, headerRect, -23);
+        }
+
         public static bool FoldoutThin(string header, bool display){
             Rect headerRect = GetHeaderRectThin();
             DrawHeaderRectThin(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-20);
             EditorGUILayout.LabelField(header);
             GUILayout.Space(24);
@@ -224,6 +335,8 @@ namespace Mochie {
         public static bool FoldoutThinToggle(string header, bool display, MaterialEditor me, MaterialProperty toggleProp){
             Rect headerRect = GetHeaderRectThin();
             DrawHeaderRectThin(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-20);
             EditorGUILayout.LabelField(header);
             GUILayout.Space(-20);
@@ -235,6 +348,8 @@ namespace Mochie {
         public static bool FoldoutThinShort(string header, bool display){
             Rect headerRect = GetHeaderRectThinShort();
             DrawHeaderRectThin(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-20);
             header = "  " + header;
             EditorGUILayout.LabelField(header);
@@ -245,6 +360,8 @@ namespace Mochie {
         public static bool FoldoutThinShortToggle(string header, bool display, MaterialEditor me, MaterialProperty toggleProp){
             Rect headerRect = GetHeaderRectThinShort();
             DrawHeaderRectThin(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-20);
             header = "  " + header;
             EditorGUILayout.LabelField(header);
@@ -257,6 +374,8 @@ namespace Mochie {
         public static bool FoldoutThinLong(string header, bool display){
             Rect headerRect = GetHeaderRectThinWide();
             DrawHeaderRectThin(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-20);
             EditorGUILayout.LabelField(header);
             GUILayout.Space(24);
@@ -266,6 +385,8 @@ namespace Mochie {
         public static bool FoldoutThinLongToggle(string header, bool display, MaterialEditor me, MaterialProperty toggleProp){
             Rect headerRect = GetHeaderRectThinWide();
             DrawHeaderRectThin(headerRect);
+            CheckHeaderRightClick(headerRect);
+            headerRect = DoDocsButton(headerRect);
             GUILayout.Space(-20);
             EditorGUILayout.LabelField(header);
             GUILayout.Space(-20);
@@ -276,15 +397,14 @@ namespace Mochie {
             return ToggleFoldout(display, headerRect, -24);
         }
 
-        // Legacy stuff, only used for one thing in the Uber shader, still handy to have around even if the code is ugly
         public static bool DoSmallFoldout(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, string header){
             foldouts[mat].SetState(header, SmallFoldout(header, foldouts[mat].GetState(header)));
-            return foldouts[mat].GetState(header);
+            return foldouts[mat].GetState(header) || TabClipboard.recording;
         }
 
         public static bool DoSmallFoldoutBold(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, string header){
             foldouts[mat].SetState(header, SmallFoldoutBold(header, foldouts[mat].GetState(header)));
-            return foldouts[mat].GetState(header);
+            return foldouts[mat].GetState(header) || TabClipboard.recording;
         }
 
         public static bool SmallFoldout(string header, bool display){

@@ -136,6 +136,7 @@ Material:
     - _BlendDistance: 2
     - _BlendMode: 0
     - _BlurBlendDistance: 2
+    - _BlurDepthAware: 0
     - _BlurFalloffMode: 0
     - _BlurMaxRange: 15
     - _BlurMinRange: 8
@@ -214,6 +215,7 @@ Material:
     - _MaxRange: 15
     - _MinRange: 8
     - _MirrorRenderMode: 0
+    - _MochieMaterialVersion: 20000
     - _MonoTint: 0
     - _NMFOpacity: 1
     - _NMFToggle: 0

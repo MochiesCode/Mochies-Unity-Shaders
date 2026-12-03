@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using UnityEditor;
@@ -6,17 +7,31 @@ using UnityEngine;
 
 namespace Mochie.ShaderUpgrader
 {
+    /// <summary>
+    /// Moves materials off a shader by its GUID, which also works once that shader has been deleted
+    /// </summary>
     public class ChangeShaderUpgradeInfo : ShaderUpgradeInfo
     {
         const string ErrorShaderName = "Hidden/InternalErrorShader";
-        
+
         public string OldShaderGuid { get; private set; }
         public string NewShaderGuid { get; private set; }
+
+        /// <summary>
+        /// Encoded release the upgrades bring materials to, or 0 if they aren't stamped
+        /// </summary>
+        public int ToVersion { get; private set; }
 
         public ChangeShaderUpgradeInfo(string shaderName, string oldShaderGuid, string newShaderGuid, params MochieMaterialUpgradeBase[] upgrades) : base(shaderName, upgrades)
         {
             OldShaderGuid = oldShaderGuid;
             NewShaderGuid = newShaderGuid;
+        }
+
+        public ChangeShaderUpgradeInfo(string shaderName, string oldShaderGuid, string newShaderGuid, string version, params MochieMaterialUpgradeBase[] upgrades)
+            : this(shaderName, oldShaderGuid, newShaderGuid, upgrades)
+        {
+            ToVersion = MaterialVersionStamp.Encode(version);
         }
 
         protected override bool IsValidUpgrade(Material material)
@@ -46,11 +61,11 @@ namespace Mochie.ShaderUpgrader
             return false;
         }
         
-        public override bool RunUpgrade(Material material)
+        public override bool RunUpgrade(Material material, IReadOnlyList<Material> variants)
         {
             if(!IsValidUpgrade(material))
                 return false;
-            
+
             Shader newShader = null;
             if(!string.IsNullOrEmpty(NewShaderGuid))
             {
@@ -68,33 +83,22 @@ namespace Mochie.ShaderUpgrader
                 return false;
             }
 
-            Undo.RecordObject(material, "Upgrade Mochie Material");
-
-            // Extract context before switching shaders so legacy properties are fully preserved
-            var context = new MaterialContext(material);
+            var tree = MaterialContext.CaptureTree(material, variants);
+            foreach(var member in tree)
+                Undo.RecordObject(member.Key, "Upgrade Mochie Material");
 
             material.shader = newShader;
-            foreach(var upgrade in Upgrades)
-                upgrade.RunUpgrade(material, context);
-            
-            MaterialEditor editor = null;
-            try
+            foreach(var member in tree)
             {
-                editor = Editor.CreateEditor(material) as MaterialEditor;
-                editor?.SetShader(newShader, false); // Reset and apply keywords
-            }
-#if MOCHIE_DEV
-            catch(Exception ex)
-            {
-                Debug.LogWarning($"SetShader failed in MaterialEditor for '{material.name}': {ex.Message}");
-            }
-#else
-            catch(Exception) {}
-#endif
-            finally
-            {
-                if(editor != null)
-                    UnityEngine.Object.DestroyImmediate(editor);
+                MaterialVariantIndex.SyncWithParent(member.Key);
+                foreach(var upgrade in Upgrades)
+                    upgrade.RunUpgrade(member.Key, member.Value);
+
+                // Reset and apply keywords
+                MochieShaderMaterialAutoUpgrade.ApplyShaderEditorSetup(member.Key, newShader);
+
+                if(ToVersion > 0)
+                    MaterialVersionStamp.SetVersion(member.Key, ToVersion);
             }
 
             return true;

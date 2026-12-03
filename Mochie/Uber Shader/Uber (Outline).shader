@@ -2,19 +2,21 @@
 
 Shader "Mochie/Uber (Outline)" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 17800
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20000
         //----------------------------
         // BASE
         //----------------------------
         [ToggleUI]_Hide("tog", Int) = 0
         [Enum(Off,0, On,1)]_RenderMode("en2", Int) = 1
         [Enum(Opaque,0, Cutout,1, Dithered,2, Fade,4, Transparent,5)]_BlendMode("en5", Int) = 0
+        [Enum(Unity,0, VRChat,1, AudioLink,2)]_TimeSource("en3", Int) = 0
         [HideInInspector]_SrcBlend("inte", Int) = 1
         [HideInInspector]_DstBlend ("inte", Int) = 0
         [Enum(Off,0, On,1)]_ATM("en2", Int) = 0
         [Enum(Off,0, On,1)]_ZWrite("en2", Int) = 1
         [Enum(UnityEngine.Rendering.CompareFunction)]_ZTest("enx", Float) = 4.0
         [Enum(UnityEngine.Rendering.CullMode)]_CullingMode("enx", Int) = 2
+        _QueueOffset("Queue Offset", Int) = 0
         [Enum(Default,0, Only Reflection,1, Textured Reflection,2, No Reflection,3)]_MirrorBehavior("en4", Int) = 0
         [Enum(2D,0, Cubemap,1, Combined,2)]_CubeMode("en3", Int) = 0
         [Enum(Base Color Alpha,0, Alpha Mask,1)]_UseAlphaMask("en2", Int) = 0
@@ -61,7 +63,12 @@ Shader "Mochie/Uber (Outline)" {
         _ParallaxMap("tex", 2D) = "white" {}
         _Parallax("ra", Range(0,0.1)) = 0.01
         _ParallaxOffset("ra", Range(-1,1)) = 0
-        [IntRange]_ParallaxSteps("ra", Range(1,50)) = 25
+        [IntRange]_ParallaxSteps("ra", Range(1,16)) = 8
+        [IntRange]_ParallaxRefineSteps("ra", Range(0,8)) = 4
+        [ToggleUI]_ParallaxFalloff("tog", Int) = 0
+        _ParallaxMinRange("fl", Float) = 5
+        _ParallaxMaxRange("fl", Float) = 10
+        [ToggleUI]_WriteDepth("tog", Int) = 0
         _DetailMask("tex", 2D) = "white" {}
         _PackedMap("tex", 2D) = "white" {} // Packed workflow
         [Enum(Red,0, Green,1, Blue,2, Alpha,3)]_MetallicChannel("en4", Int) = 0 
@@ -94,7 +101,8 @@ Shader "Mochie/Uber (Outline)" {
         [Enum(UV0,0, UV1,1, UV2,2)]_UVSec("en3", Int) = 0
 
         // MASKING
-        [Enum(Off,0, Separate,1, Packed,2)]_MaskingMode("en3", Int) = 0
+        [ToggleUI]_MaskingToggle("tog", Int) = 0
+        [Enum(Separate,0, Packed,1)]_MaskingMode("en2", Int) = 0
         [ToggleUI]_EnableMaskTransform("tog", Int) = 0
         _ReflectionMask("tex", 2D) = "white" {}	
         _SpecularMask("tex", 2D) = "white" {}
@@ -186,6 +194,10 @@ Shader "Mochie/Uber (Outline)" {
         // SHADING
         //----------------------------
         // LIGHTING
+        _LightSaturation("ra", Range(0,2)) = 1
+        [Enum(Mochie,0, OpenLit,1)]_LightingModel("en2", Int) = 0
+        _MinBrightness("ra", Range(0,1)) = 0.05
+        _MaxBrightness("ra", Range(0,10)) = 1
         [ToggleUI]_StaticLightDirToggle("tog", Int) = 0
         _StaticLightDir("vec", Vector) = (0,0.75,1,0)
         _DisneyDiffuse("ra", Range(0,1)) = 0 // Diffuse Shading
@@ -200,7 +212,8 @@ Shader "Mochie/Uber (Outline)" {
         _IndirectCont("fl", Float) = 0.5
 
         // REFLECTIONS
-        [Enum(Off,0, Environment,1, Cubemap,2)]_Reflections("en3", Int) = 0
+        [ToggleUI]_ReflectionsToggle("tog", Int) = 0
+        [Enum(Environment,0, Cubemap,1)]_Reflections("en2", Int) = 0
         _ReflCube("tex", CUBE) = "white" {}
         _ReflCol("col", Color) = (1,1,1,1)
         _ReflectionStr("fl", Float) = 1
@@ -210,23 +223,23 @@ Shader "Mochie/Uber (Outline)" {
         [IntRange]_ReflSteps("ra", Range(1,15)) = 7
         [ToggleUI]_LightingBasedIOR("tog", Int) = 0
         [ToggleUI]_SSR("tog", Int) = 0
-        [ToggleUI]_Dith("tog", Int) = 0
         _Alpha("ra", Range(0.0, 1.0)) = 1
-        [IntRange]_MaxSteps ("ra", Range(1,50)) = 50
-        _Step("fl", Float) = 0.09 
-        _LRad("fl", Float) = 0.2
-        _SRad("fl", Float) = 0.02
         _EdgeFade("ra", Range(0,1)) = 0.1
+        [IntRange]_SSRSteps("ra", Range(4,64)) = 20
+        [ToggleUI]_VRSSR("tog", Int) = 1
         [HideInInspector]_NoiseTexSSR("SSRNoise", 2D) = "black" {}
         [ToggleUI]_FresnelToggle("tog", Int) = 1
         _FresnelStrength("fl", Float) = 1
         [ToggleUI]_LitCubemap("tog", Int) = 0
         
         // SPECULAR
-        [Enum(Off,0, GGX,1, Anisotropic,2, Combined,3)]_Specular("en4", Int) = 0
+        [ToggleUI]_SpecularToggle("tog", Int) = 0
+        [Enum(GGX,0, Anisotropic,1, Combined,2, Toon,3)]_Specular("en4", Int) = 0
         [Enum(UV0,0, UV1,1, UV2,2)]_UVAniso("en3", Int) = 0
         _SpecCol("col", Color) = (1,1,1,1)
         _SpecStr("fl", Float) = 1
+        _SpecBorder("ra", Range(0,1)) = 0.5
+        _SpecBlur("ra", Range(0,1)) = 0
         _AnisoStr("fl", Float) = 1
         [ToggleUI]_ManualSpecBright("tog", Int) = 0
         [ToggleUI]_SharpSpecular("tog", Int) = 0
@@ -252,8 +265,8 @@ Shader "Mochie/Uber (Outline)" {
         _Matcap1("tex", 2D) = "black" {}
         _MatcapColor("col", Color) = (1,1,1,1)
         _MatcapColor1("col", Color) = (1,1,1,1)
-        [Enum(Add,0, Alpha,1)]_MatcapBlending("en2", Int) = 0
-        [Enum(Add,0, Alpha,1)]_MatcapBlending1("en2", Int) = 0
+        [Enum(Add,0, Alpha,1, Multiply,2)]_MatcapBlending("en3", Int) = 0
+        [Enum(Add,0, Alpha,1, Multiply,2)]_MatcapBlending1("en3", Int) = 0
         _MatcapStr("fl", Float) = 1
         _MatcapStr1("fl", Float) = 1
         [ToggleUI]_UnlitMatcap("tog", Int) = 0
@@ -276,8 +289,9 @@ Shader "Mochie/Uber (Outline)" {
         [ToggleUI]_MatcapNormal1Mix("tog", Int) = 0
 
         // SHADOWS
-        [Enum(Off,0, Manual Blend,1, Ramp,2)]_ShadowMode("en3", Int) = 0
-        [Enum(Always,0, Realtime Lighting Only,1, Baked Lighting Only,2)]_ShadowConditions("en3", Int) = 0
+        [ToggleUI]_ShadowToggle("tog", Int) = 0
+        [ToggleUI]_ToonRampToggle("tog", Int) = 1
+        [Enum(Manual Blend,0, Ramp,1)]_ShadowMode("en2", Int) = 0
         [ToggleUI]_MainTexTint("tog", Int) = 0
         _ShadowTint("col", Color) = (0,0,0,1)
         _RampPos("ra", Range(-1,1)) = 0
@@ -286,10 +300,17 @@ Shader "Mochie/Uber (Outline)" {
         _RampWeight("ra", Range(0,1)) = 0
         _ShadowRamp("ShadowRamp", 2D) = "white" {}
         _DetailShadowMap("tex", 2D) = "white" {}
-        _ShadowStr("ra", Range(0,1)) = 0.5
+        _ShadowStr("ra", Range(0,1)) = 1
         [ToggleUI]_ShadowDithering("tog", Int) = 0
-        [ToggleUI]_RTSelfShadow("tog", Int) = 1
+        [ToggleUI]_RealtimeShadowToggle("tog", Int) = 1
+        _DirShadowStr("ra", Range(0,1)) = 1
+        [ToggleUI]_DirShadowToon("tog", Int) = 1
+        _PointShadowStr("ra", Range(0,1)) = 1
+        [ToggleUI]_PointShadowToon("tog", Int) = 1
+        _SpotShadowStr("ra", Range(0,1)) = 1
+        [ToggleUI]_SpotShadowToon("tog", Int) = 1
         [ToggleUI]_AttenSmoothing("tog", Int) = 1
+        [ToggleUI]_AttenSmoothingNormalMap("tog", Int) = 1
         [ToggleUI]_DitheredShadows("tog", Int) = 0
         
         // SUBSURFACE SCATTERING
@@ -302,8 +323,10 @@ Shader "Mochie/Uber (Outline)" {
         _ScatterIntensity("fl", Float) = 1
         _ScatterPow("fl", Float) = 1
         _ScatterDist("fl", Float) = 1
-        _ScatterAmbient("fl", Float) = 0
-        _ScatterWrap("ra", Range(0.001,1)) = 0.01
+        _ScatterAmbient("ra", Range(0,1)) = 0.5
+        _ScatterWrap("ra", Range(0,1)) = 0.25
+        _ScatterShadow("ra", Range(0,1)) = 1
+        _ScatterDirectionality("ra", Range(0,1)) = 0.5
 
         // BASIC RIM
         [ToggleUI]_RimLighting("tog", Int) = 0
@@ -344,6 +367,8 @@ Shader "Mochie/Uber (Outline)" {
         [ToggleUI]_RefractionBlur("tog", Int) = 0
         _RefractionBlurStrength("ra", Range(0,1)) = 0
         [ToggleUI]_RefractionBlurRough("tog", Int) = 0
+        [IntRange]_RefractionBlurSamples("ra", Range(1,64)) = 16
+        [ToggleUI]_RefractionBlurDepthAware("ra", Int) = 0
         
         // IRIDESCENCE
         [ToggleUI]_Iridescence("tog", Int) = 0
@@ -361,6 +386,7 @@ Shader "Mochie/Uber (Outline)" {
         [ToggleUI]_HardenNormals("tog", Int) = 0
         [ToggleUI]_ClearCoat("tog", Int) = 0
         [ToggleUI]_GSAA("tog", Int) = 0
+        [ToggleUI]_FlipBackfaceNormals("tog", Int) = 1
 
         //----------------------------
         // EMISSION
@@ -370,11 +396,17 @@ Shader "Mochie/Uber (Outline)" {
         [HDR]_EmissionColor("col", Color) = (0,0,0)
         _EmissScroll("vec", Vector) = (0,0,0,0)
         _EmissIntensity("ra", Float) = 1
+        [Enum(UV0,0, UV1,1, UV2,2)]_EmissUVSet("en3", Int) = 0
+        [Enum(Add,0, Alpha,1, Mul,2, Mulx2,3, Overlay,4, Screen,5, Lerp,6)]_EmissBlending("en7", Int) = 0
+        _EmissRotSpeed("fl", Float) = 0
 
         _EmissionMap2("tex", 2D) = "white" {}
         [HDR]_EmissionColor2("col", Color) = (0,0,0)
         _EmissScroll2("vec", Vector) = (0,0,0,0)
         _EmissIntensity2("ra", Float) = 1
+        [Enum(UV0,0, UV1,1, UV2,2)]_EmissUVSet2("en3", Int) = 0
+        [Enum(Add,0, Alpha,1, Mul,2, Mulx2,3, Overlay,4, Screen,5, Lerp,6)]_EmissBlending2("en7", Int) = 0
+        _EmissRotSpeed2("fl", Float) = 0
 
         // LIGHT REACTIVITY
         [ToggleUI]_ReactToggle("tog", Int) = 0
@@ -484,7 +516,8 @@ Shader "Mochie/Uber (Outline)" {
         //----------------------------
         // UV DISTORTION
         //----------------------------
-        [Enum(Off,0, Normal Map,1, Simplex,2)]_DistortionStyle("en3", Int) = 0
+        [ToggleUI]_DistortionToggle("tog", Int) = 0
+        [Enum(Normal Map,0, Simplex,1)]_DistortionStyle("en2", Int) = 0
         [IntRange]_NoiseOctaves("ra", Range(1,3)) = 1
         _NoiseScale("vec", Vector) = (1,1,0,0)
         _NoiseSpeed("fl", Float) = 0.5
@@ -494,6 +527,7 @@ Shader "Mochie/Uber (Outline)" {
         [ToggleUI]_DistortMainUV("tog", Int) = 0
         [ToggleUI]_DistortDetailUV("tog", Int) = 0
         [ToggleUI]_DistortEmissUV("tog", Int) = 0
+        [ToggleUI]_DistortEmissUV2("tog", Int) = 0
         [ToggleUI]_DistortRimUV("tog", Int) = 0
         [ToggleUI]_DistortMatcap0("tog", Int) = 0
         [ToggleUI]_DistortMatcap1("tog", Int) = 0
@@ -506,10 +540,15 @@ Shader "Mochie/Uber (Outline)" {
         [ToggleUI]_VertexExpansionClamp("tog", Int) = 0
         _VertexRounding("ra", Range(0,0.99)) = 0
         _VertexRoundingPrecision("fl", Float) = 100
-        _VertexExpansionMask("tex", 2D) = "white" {}
-        _VertexRoundingMask("tex", 2D) = "white" {}
+        _VertexManipMask("tex", 2D) = "white" {}
         _VertexRotation("vec", Vector) = (0,0,0,0)
+        _VertexRotationSpeed("vec", Vector) = (0,0,0,0)
+        _VertexWave("vec", Vector) = (0,0,0,0)
+        _VertexWaveScale("fl", Float) = 4
+        _VertexWaveSpeed("fl", Float) = 1
+        [ToggleUI]_VertexWorldLock("tog", Int) = 0
         _VertexPosition("vec", Vector) = (0,0,0,0)
+        [Enum(Off,0, Hour Hand,1, Minute Hand,2, Second Hand,3)]_VertexClock("en4", Int) = 0
 
         //----------------------------
         // LIGHT VOLUMES
@@ -544,11 +583,6 @@ Shader "Mochie/Uber (Outline)" {
         _AudioLinkRemapRimPulseMin("fl", Float) = 0
         _AudioLinkRemapRimPulseMax("fl", Float) = 1
 
-        [Enum(Bass,0, Low Mids,1, Upper Mids,2, Highs,3)]_AudioLinkDissolveBand("en03", Int) = 0
-        _AudioLinkDissolveMultiplier("ra", Range(0,1)) = 0
-        _AudioLinkRemapDissolveMin("fl", Float) = 0
-        _AudioLinkRemapDissolveMax("fl", Float) = 1
-
         [Enum(Bass,0, Low Mids,1, Upper Mids,2, Highs,3)]_AudioLinkBCDissolveBand("en03", Int) = 0
         _AudioLinkBCDissolveMultiplier("ra", Range(0,1)) = 0
         _AudioLinkRemapBCDissolveMin("fl", Float) = 0
@@ -564,33 +598,6 @@ Shader "Mochie/Uber (Outline)" {
         _AudioLinkRemapUVDistortionMin("fl", Float) = 0
         _AudioLinkRemapUVDistortionMax("fl", Float) = 1
 
-        [Enum(Bass,0, Low Mids,1, Upper Mids,2, Highs,3)]_AudioLinkTriOffsetBand("en03", Int) = 0
-        [Enum(X,0, Y,1, Z,2)]_AudioLinkTriOffsetCoords("en02", Int) = 1
-        [Enum(Pulse,0, Levels,1)]_AudioLinkTriOffsetMode("en01", Int) = 0
-        _AudioLinkTriOffsetStartPos("fl", Float) = -0.5
-        _AudioLinkTriOffsetEndPos("fl", Float) = 0.5
-        _AudioLinkTriOffsetFalloff("fl",Float) = 0.05
-        _AudioLinkTriOffsetSize("fl", Float) = 0.1
-        _AudioLinkTriOffsetMask("tex", 2D) = "white" {}
-        _AudioLinkTriOffsetStrength("ra", Range(0,1)) = 0
-        _AudioLinkTriOffsetMaskScroll("vec", Vector) = (0,0,0,0)
-        _AudioLinkRemapTriOffsetMin("fl", Float) = 0
-        _AudioLinkRemapTriOffsetMax("fl", Float) = 1
-
-        [Enum(Bass,0, Low Mids,1, Upper Mids,2, Highs,3)]_AudioLinkWireframeBand("en03", Int) = 0
-        [Enum(X,0, Y,1, Z,2)]_AudioLinkWireframeCoords("en02", Int) = 1
-        [Enum(Pulse,0, Levels,1)]_AudioLinkWireframeMode("en01", Int) = 0
-        [HDR]_AudioLinkWireframeColor("col", Color) = (1,1,1,1)
-        _AudioLinkWireframeStartPos("fl", Float) = -0.5
-        _AudioLinkWireframeEndPos("fl", Float) = 0.5
-        _AudioLinkWireframeFalloff("fl",Float) = 0.05
-        _AudioLinkWireframeSize("fl", Float) = 0.1
-        _AudioLinkWireframeMask("tex", 2D) = "white" {}
-        _AudioLinkWireframeStrength("ra", Range(0,1)) = 0
-        _AudioLinkWireframeMaskScroll("vec", Vector) = (0,0,0,0)
-        _AudioLinkRemapWireframeMin("fl", Float) = 0
-        _AudioLinkRemapWireframeMax("fl", Float) = 1
-
         [Enum(Bass,0, Low Mids,1, Upper Mids,2, Highs,3)]_AudioLinkOutlineBand("en03", Int) = 0
         _AudioLinkOutlineMultiplier("fl", Float) = 0
         _AudioLinkRemapOutlineMin("fl", Float) = 0
@@ -604,92 +611,12 @@ Shader "Mochie/Uber (Outline)" {
         _OscilloscopeMarginLR("vec", Vector) = (0,1,0,0)
         _OscilloscopeMarginTB("vec", Vector) = (1,0,0,0)
 
-        //----------------------------
-        // SPECIAL FEATURES
-        //----------------------------
-        // DISTANCE FADE
-        [Enum(Off,0, Clip,1, Noise,2)]_DistanceFadeToggle("en3", Int) = 0
-        [ToggleUI]_DFClones("tog", Int) = 0
-        _DistanceFadeMin("ra", Range(0,20)) = 2
-        _DistanceFadeMax("ra", Range(0,20)) = 4
-        [HDR]_ClipRimColor("col", Color) = (1,1,1,1)
-        _ClipRimStr("ra", Range(1,4)) = 1
-        _ClipRimWidth("fl", Float) = 1
-
-        // DISSOLVE
-        [Enum(Off,0, Texture,1, Simplex,2, Geometry,3)]_DissolveStyle("en4", Int) = 0
-        [Enum(X,0, Y,1, Z,2, Point to Point,3)]_GeomDissolveAxis("en4", Int) = 1
-        [ToggleUI]_GeomDissolveAxisFlip("tog", Int) = 0
-        [ToggleUI]_GeomDissolveWireframe("tog", Int) = 0
-        [ToggleUI]_DissolveClones("tog", Int) = 0
-        [ToggleUI]_GeomDissolveClamp("tog", Int) = 0
-        [IntRange]_GeomDissolveFilter("ra", Range(1,50)) = 1
-        _GeomDissolveAmount("fl", Float) = -2
-        _GeomDissolveWidth("fl", Float) = 0.25
-        _GeomDissolveClip("fl", Float) = 0
-        _GeomDissolveSpread("vec", Vector) = (0.1,0.1,0.1,1)
-        _DissolvePoint0("vec", Vector) = (0,0,0,0)
-        _DissolvePoint1("vec", Vector) = (1,1,1,1)
-        _DissolveNoiseScale("vec", Vector) = (3,3,3,0)
-        _DissolveAmount("ra", Range(0,1)) = 0
-        [ToggleUI]_DissolveBlending("tog", Int) = 0
-        _DissolveBlendSpeed("ra", Range(0,1)) = 0.2
-        _DissolveMask("tex", 2D) = "white" {}
-        _DissolveTex("Dissolve Map", 2D) = "white" {}
-        _DissolveScroll0("vec", Vector) = (0,0,0,0)
-        [HDR]_DissolveRimCol("col", Color) = (1,1,1,1)
-        _DissolveScroll1("vec", Vector) = (0,0,0,0)
-        _DissolveRimWidth("fl", Float) = 0.5
-        [HideInInspector]_DissolveFlow("Dissolve Flowmap", 2D) = "black" {}
-
         // SCREENSPACE
         [ToggleUI]_Screenspace("tog", Int) = 0
-        _Range("ra", Range(0,50)) = 10
-        _Position("vec", Vector) = (0,0,0.25,0)
-        _Rotation("vec", Vector) = (0,0,0,0)
         
-        // CLONES
-        [ToggleUI]_CloneToggle("tog", Int) = 0
-        [Enum(Diamond,0, Pyramid,1, Stack,2)]_ClonePattern("en3", Int) = 0
-        _Visibility("ra", Range(0,1)) = 0
-        _EntryPos("vec", Vector) = (0,1,0,0)
-        [ToggleUI]_SaturateEP("tog", Int) = 1
-        _Clone1("vec", Vector) = (1,0,0,1)
-        _Clone2("vec", Vector) = (-1,0,0,1)
-        _Clone3("vec", Vector) = (0,0, 1,1)
-        _Clone4("vec", Vector) = (0,0,-1,1)
-        _Clone5("vec", Vector) = (0.5,0,0.5,1)
-        _Clone6("vec", Vector) = (-0.5,0,0.5,1)
-        _Clone7("vec", Vector) = (0.5,0,-0.5,1)
-        _Clone8("vec", Vector) = (-0.5,0,-0.5,1)
-
-        // GLITCH
-        [ToggleUI]_GlitchToggle("tog", Int) = 0
-        [ToggleUI]_GlitchClones("tog", Int) = 0
-        _Instability("ra", Range(0,0.01)) = 0
-        _GlitchIntensity("ra", Range(0,0.1)) = 0
-        _GlitchFrequency("ra", Range(0,0.01)) = 0
-
-        // SHATTER CULLING
-        [ToggleUI]_ShatterToggle("tog", Int) = 0
-        [ToggleUI]_ShatterClones("tog", Int) = 0
-        _ShatterSpread("fl", Float) = 0.347
-        _ShatterMin("fl", Float) = 0.25
-        _ShatterMax("fl", Float) = 0.65
-        _ShatterCull("fl", Float) = 0.535
-
-        // WIREFRAME
-        [ToggleUI]_WireframeToggle("tog", Int) = 0
-        [ToggleUI]_WFClones("tog", Int) = 0
-        [Enum(Triangle,0, Quad,1)]_WFMode("en3", Int) = 0
-        [HDR]_WFColor("col", Color) = (0,0,0,1)
-        _WFVisibility("ra", Range(0,1)) = 1
-        _WFFill("ra", Range(0,1)) = 0
-        [ToggleUI]_WireframeTransparency("tog", Int) = 0 
-        _PatternMult("fl", Float) = 2.5
-
         // TOUCH ANYTHING BELOW HERE AND YOUR SHADER WILL BREAK
         [HideInInspector]_UseMetallicMap("tog", Int) = 0
+        [HideInInspector]_UseOcclusionMap("tog", Int) = 1
         [HideInInspector]_UseSpecMap("tog", Int) = 0
         [HideInInspector]_UseSmoothMap("tog", Int) = 0
         [HideInInspector]_PackedRoughPreview("tog", Int) = 0
@@ -715,7 +642,6 @@ Shader "Mochie/Uber (Outline)" {
         Tags {
             "RenderType"="Opaque" 
             "Queue"="Geometry"
-            "DisableBatching"="True"
             "VRCFallback"="Toon"
         }
         GrabPass {
@@ -744,7 +670,7 @@ Shader "Mochie/Uber (Outline)" {
             #pragma shader_feature_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
             #pragma shader_feature_local _ _CUBEMAP_ON _CUBEMAP_COMBINED_ON
             #pragma shader_feature_local _ _PACKED_WORKFLOW_ON _SPECULAR_WORKFLOW_ON
-            #pragma shader_feature_local _ _SPECULAR_ANISO_ON _SPECULAR_COMBINED_ON
+            #pragma shader_feature_local _ _SPECULAR_ANISO_ON _SPECULAR_COMBINED_ON _SPECULAR_TOON_ON
             #pragma shader_feature_local _CUBEMAP_REFLECTIONS_ON
             #pragma shader_feature_local _REFLECTIONS_ON
             #pragma shader_feature_local _SPECULAR_ON
@@ -754,6 +680,7 @@ Shader "Mochie/Uber (Outline)" {
             #pragma shader_feature_local _POST_FILTERING_ON
             #pragma shader_feature_local _EMISSION_ON
             #pragma shader_feature_local _PARALLAXMAP_ON
+            #pragma shader_feature_local _PARALLAX_DEPTH_ON
             #pragma shader_feature_local _NORMALMAP_ON
             #pragma shader_feature_local _DETAIL_NORMALMAP_ON
             #pragma shader_feature_local _MATCAP_ON
@@ -771,13 +698,15 @@ Shader "Mochie/Uber (Outline)" {
             #pragma shader_feature_local _REFLECTION_FALLBACK_ON
             #pragma shader_feature_local _BASECOLOR_DISSOLVE_ON
             #pragma shader_feature_local _AUDIOLINK_ON
+            #pragma shader_feature_local _NEARCLIP_ON
             #pragma shader_feature_local _RIM_ON
             #pragma shader_feature_local _SUBSURFACE_ON
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
 
-            #pragma multi_compile _ VERTEXLIGHT_ON
-            #pragma multi_compile_fog
+            #pragma dynamic_branch _ FOG_LINEAR FOG_EXP FOG_EXP2
             #pragma multi_compile_fwdbase
-            // #pragma skip_variants FOG_LINEAR FOG_EXP FOG_EXP2
+            #pragma shader_feature _ MOCHIE_EDITOR_LV_OFF MOCHIE_EDITOR_LV_VOLUMES_ONLY
+            #pragma multi_compile_instancing
             #pragma skip_variants DIRLIGHTMAP_COMBINED DIRLIGHTMAP_SEPARATE 
             #pragma skip_variants DYNAMICLIGHTMAP_ON LIGHTMAP_ON LIGHTMAP_SHADOW_MIXING
             #ifndef UNITY_PASS_FORWARDBASE
@@ -786,7 +715,7 @@ Shader "Mochie/Uber (Outline)" {
             #define OUTLINE_VARIANT
             #pragma target 5.0
             #pragma warning (disable : 3033)
-            #include "USDefines.cginc"
+            #include "UberDefines.cginc"
             ENDCG
         }
 
@@ -810,18 +739,22 @@ Shader "Mochie/Uber (Outline)" {
             #pragma shader_feature_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
             #pragma shader_feature_local _ _CUBEMAP_ON _CUBEMAP_COMBINED_ON
             #pragma shader_feature_local _ _PACKED_WORKFLOW_ON _SPECULAR_WORKFLOW_ON
-            #pragma shader_feature_local _ _SPECULAR_ANISO_ON _SPECULAR_COMBINED_ON
+            #pragma shader_feature_local _ _SPECULAR_ANISO_ON _SPECULAR_COMBINED_ON _SPECULAR_TOON_ON
             #pragma shader_feature_local _REFLECTIONS_ON
             #pragma shader_feature_local _SPECULAR_ON
             #pragma shader_feature_local _PACKED_MASKING_ON
             #pragma shader_feature_local _SEPARATE_MASKING_ON
             #pragma shader_feature_local _FILTERING_ON
             #pragma shader_feature_local _POST_FILTERING_ON
+            #pragma shader_feature_local _EMISSION_ON
             #pragma shader_feature_local _PARALLAXMAP_ON
+            #pragma shader_feature_local _PARALLAX_DEPTH_ON
             #pragma shader_feature_local _NORMALMAP_ON
             #pragma shader_feature_local _DETAIL_NORMALMAP_ON
+            #pragma shader_feature_local _MATCAP_ON
             #pragma shader_feature_local _UV_DISTORTION_ON
             #pragma shader_feature_local _UV_DISTORTION_NORMALMAP_ON
+            #pragma shader_feature_local _PULSE_ON
             #pragma shader_feature_local _FLIPBOOK_ON
             #pragma shader_feature_local _REFRACTION_ON
             #pragma shader_feature_local _CHROMATIC_ABBERATION_ON
@@ -829,11 +762,16 @@ Shader "Mochie/Uber (Outline)" {
             #pragma shader_feature_local _MASK_TRANSFORMS_ON
             #pragma shader_feature_local _BASECOLOR_DISSOLVE_ON
             #pragma shader_feature_local _AUDIOLINK_ON
+            #pragma shader_feature_local _NEARCLIP_ON
+            #pragma shader_feature_local _PBR_PREVIEW_ON
             #pragma shader_feature_local _SUBSURFACE_ON
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
 
-            #pragma multi_compile_fog
+            #pragma dynamic_branch _ FOG_LINEAR FOG_EXP FOG_EXP2
             #pragma multi_compile_fwdadd_fullshadows
-            // #pragma skip_variants FOG_LINEAR FOG_EXP FOG_EXP2
+            #pragma dynamic_branch _ SHADOWS_DEPTH
+            #pragma dynamic_branch _ SHADOWS_SOFT
+            #pragma multi_compile_instancing
             #pragma skip_variants DIRLIGHTMAP_COMBINED DIRLIGHTMAP_SEPARATE 
             #pragma skip_variants DYNAMICLIGHTMAP_ON LIGHTMAP_ON LIGHTMAP_SHADOW_MIXING 
             #ifndef UNITY_PASS_FORWARDADD
@@ -842,7 +780,7 @@ Shader "Mochie/Uber (Outline)" {
             #define OUTLINE_VARIANT
             #pragma target 5.0
             #pragma warning (disable : 3033)
-            #include "USDefines.cginc"
+            #include "UberDefines.cginc"
             ENDCG
         }
 
@@ -864,7 +802,7 @@ Shader "Mochie/Uber (Outline)" {
             #pragma shader_feature_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
             #pragma shader_feature_local _ _CUBEMAP_ON _CUBEMAP_COMBINED_ON
             #pragma shader_feature_local _ _PACKED_WORKFLOW_ON _SPECULAR_WORKFLOW_ON
-            #pragma shader_feature_local _ _SPECULAR_ANISO_ON _SPECULAR_COMBINED_ON
+            #pragma shader_feature_local _ _SPECULAR_ANISO_ON _SPECULAR_COMBINED_ON _SPECULAR_TOON_ON
             #pragma shader_feature_local _CUBEMAP_REFLECTIONS_ON
             #pragma shader_feature_local _PACKED_MASKING_ON
             #pragma shader_feature_local _SEPARATE_MASKING_ON
@@ -878,11 +816,13 @@ Shader "Mochie/Uber (Outline)" {
             #pragma shader_feature_local _MASK_TRANSFORMS_ON
             #pragma shader_feature_local _BASECOLOR_DISSOLVE_ON
             #pragma shader_feature_local _AUDIOLINK_ON
+            #pragma shader_feature_local _NEARCLIP_ON
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
 
-            #pragma multi_compile _ VERTEXLIGHT_ON
-            #pragma multi_compile_fog
+            #pragma dynamic_branch _ FOG_LINEAR FOG_EXP FOG_EXP2
             #pragma multi_compile_fwdbase
-            // #pragma skip_variants FOG_LINEAR FOG_EXP FOG_EXP2
+            #pragma shader_feature _ MOCHIE_EDITOR_LV_OFF MOCHIE_EDITOR_LV_VOLUMES_ONLY
+            #pragma multi_compile_instancing
             #pragma skip_variants DIRLIGHTMAP_COMBINED DIRLIGHTMAP_SEPARATE 
             #pragma skip_variants DYNAMICLIGHTMAP_ON LIGHTMAP_ON LIGHTMAP_SHADOW_MIXING 
             #define OUTLINE
@@ -892,7 +832,7 @@ Shader "Mochie/Uber (Outline)" {
             #define OUTLINE_VARIANT
             #pragma target 5.0
             #pragma warning (disable : 3033)
-            #include "USDefines.cginc"
+            #include "UberDefines.cginc"
             ENDCG
         }
 
@@ -911,9 +851,9 @@ Shader "Mochie/Uber (Outline)" {
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma shader_feature_local _SHADING_ON
             #pragma shader_feature_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
             #pragma shader_feature_local _ _PACKED_WORKFLOW_ON _SPECULAR_WORKFLOW_ON
+            #pragma shader_feature_local _PARALLAX_DEPTH_ON
             #pragma shader_feature_local _PACKED_MASKING_ON
             #pragma shader_feature_local _SEPARATE_MASKING_ON
             #pragma shader_feature_local _PBR_PREVIEW_ON
@@ -923,9 +863,11 @@ Shader "Mochie/Uber (Outline)" {
             #pragma shader_feature_local _MASK_TRANSFORMS_ON
             #pragma shader_feature_local _BASECOLOR_DISSOLVE_ON
             #pragma shader_feature_local _AUDIOLINK_ON
+            #pragma shader_feature_local _NEARCLIP_ON
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
 
             #pragma multi_compile_shadowcaster
-            // #pragma skip_variants FOG_LINEAR FOG_EXP FOG_EXP2
+            #pragma multi_compile_instancing
             #pragma skip_variants DIRLIGHTMAP_COMBINED DIRLIGHTMAP_SEPARATE 
             #pragma skip_variants DYNAMICLIGHTMAP_ON LIGHTMAP_ON LIGHTMAP_SHADOW_MIXING 
             #ifndef UNITY_PASS_SHADOWCASTER
@@ -934,7 +876,7 @@ Shader "Mochie/Uber (Outline)" {
             #define OUTLINE_VARIANT
             #pragma target 5.0
             #pragma warning (disable : 3033)
-            #include "USDefines.cginc"
+            #include "UberDefines.cginc"
             ENDCG
         }
     }

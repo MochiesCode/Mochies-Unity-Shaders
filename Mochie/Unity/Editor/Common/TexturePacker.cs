@@ -9,15 +9,14 @@ using Object = UnityEngine.Object;
 namespace Mochie {
     public static class TexturePacker {
 
-        // Describes how one channel of the packed texture is generated
         public struct Channel {
-            public Texture texture;         // Source texture, or null to fill the channel with fallback
-            public int sourceChannel;       // Channel read from the source (0 = R, 1 = G, 2 = B, 3 = A)
-            public float strength;          // Multiplies the sampled value, or lerps it from 1 when isOcclusion is set
-            public float fallback;          // Value written when there is no source texture
+            public Texture texture;
+            public int sourceChannel;
+            public float strength;
+            public float fallback;
             public bool isOcclusion;
             public bool invert;
-            public Vector4 scaleOffset;     // Tiling and offset baked into the packed texture
+            public Vector4 scaleOffset;
 
             public Channel(Texture texture, int sourceChannel = 0, float strength = 1f, float fallback = 1f, bool isOcclusion = false){
                 this.texture = texture;
@@ -34,27 +33,19 @@ namespace Mochie {
         const string TempFolder = "Assets/" + TempFolderName;
         const string ImporterTag = "MochieTexturePacker";
 
-        // Packs the channels into a PNG saved next to the material and assigns it to packedMapName.
-        // The alpha channel is only written when it has a texture. Returns the saved texture, or null on failure.
         public static Texture2D PackTextures(Material mat, string packedMapName, Channel red, Channel green, Channel blue, Channel alpha = default){
             if (mat == null || string.IsNullOrEmpty(packedMapName))
                 return null;
 
             Channel[] channels = { red, green, blue, alpha };
-            bool hasAnyTexture = false;
             for (int i = 0; i < channels.Length; i++){
                 Texture tex = channels[i].texture;
                 if (tex != null && tex.dimension != UnityEngine.Rendering.TextureDimension.Tex2D){
                     Debug.LogWarning($"[Mochie] Texture Packer: {tex.name} isn't a 2D texture and was skipped.", mat);
                     channels[i].texture = null;
                 }
-                hasAnyTexture |= channels[i].texture != null;
             }
-            if (!hasAnyTexture)
-                return null;
 
-            // Not "Hidden/Mochie/TexturePacker": v1.77 also shipped an old copy under that name (MochieTexturePackerNoAlpha.shader),
-            // which stays in projects updated over it and Shader.Find could pick instead
             Shader packerShader = Shader.Find("Hidden/Mochie/ChannelPacker");
             if (packerShader == null){
                 Debug.LogError("[Mochie] Texture Packer: shader Hidden/Mochie/ChannelPacker is missing.");
@@ -109,7 +100,6 @@ namespace Mochie {
             }
         }
 
-        // Removes the uncompressed copies made by LoadSource
         internal static void DeleteTempFolder(){
             if (AssetDatabase.IsValidFolder(TempFolder))
                 AssetDatabase.DeleteAsset(TempFolder);
@@ -121,8 +111,6 @@ namespace Mochie {
             return new Vector4(scale.x, scale.y, offset.x, offset.y);
         }
 
-        // Finds the tiling and offset shared by every assigned texture in texNames.
-        // Returns false if the assigned textures don't all match.
         public static bool TryGetSharedScaleOffset(Material mat, out Vector4 scaleOffset, params string[] texNames){
             scaleOffset = new Vector4(1f, 1f, 0f, 0f);
             bool found = false;
@@ -138,9 +126,6 @@ namespace Mochie {
             return true;
         }
 
-        // Returns a texture that samples the source's stored values at full resolution.
-        // 8-bit PNG and JPG files are decoded directly; other image files are imported as an uncompressed linear copy.
-        // Call DeleteTempFolder once the returned texture is no longer needed.
         internal static Texture LoadSource(Texture tex, List<Object> created, out bool encodeSRGB){
             encodeSRGB = false;
             string assetPath = AssetDatabase.GetAssetPath(tex);
@@ -150,7 +135,6 @@ namespace Mochie {
                     string ext = Path.GetExtension(physicalPath).ToLowerInvariant();
                     if (ext == ".png" || ext == ".jpg" || ext == ".jpeg"){
                         byte[] bytes = File.ReadAllBytes(physicalPath);
-                        // LoadImage truncates 16-bit PNGs to 8 bits where the importer rounds, so leave those to the importer
                         bool is16BitPng = ext == ".png" && bytes.Length > 24 && bytes[24] == 16;
                         if (!is16BitPng){
                             Texture2D decoded = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
@@ -168,13 +152,10 @@ namespace Mochie {
                 }
             }
 
-            // No image file to read, so sample the imported texture and undo any sRGB decode
             encodeSRGB = QualitySettings.activeColorSpace == ColorSpace.Linear && GraphicsFormatUtility.IsSRGBFormat(tex.graphicsFormat);
             return tex;
         }
 
-        // Imports a temporary copy of the file without compression, size limits or sRGB decoding.
-        // The copy is removed along with the temp folder once packing finishes.
         static Texture2D ImportUncompressedCopy(string physicalPath, string ext){
             if (!AssetDatabase.IsValidFolder(TempFolder))
                 AssetDatabase.CreateFolder("Assets", TempFolderName);
@@ -199,8 +180,6 @@ namespace Mochie {
             return AssetDatabase.LoadAssetAtPath<Texture2D>(tempPath);
         }
 
-        // Alpha-only textures store their value in alpha, and single channel textures in red,
-        // whichever color channel is requested (their alpha still reads as 1)
         static int ResolveSourceChannel(Texture tex, int requested){
             return ResolveSourceChannel(tex.graphicsFormat, requested);
         }
@@ -214,9 +193,8 @@ namespace Mochie {
             return requested;
         }
 
-        // Uses the size of the largest source, never higher, even when baked tiling loses detail as a result
         static Vector2Int GetOutputResolution(Texture[] sources){
-            Vector2Int resolution = Vector2Int.one;
+            Vector2Int resolution = new Vector2Int(4, 4);
             long largest = 0;
             foreach (Texture source in sources){
                 if (source == null)
@@ -244,8 +222,6 @@ namespace Mochie {
             packer.SetVector(texName + "Flags", new Vector4(channel.isOcclusion ? 1f : 0f, encodeSRGB ? 1f : 0f, 0f, 0f));
         }
 
-        // Output is 8 bits per channel: Unity can only encode 8-bit PNGs, and its importer reduces
-        // 16-bit PNGs to 8 bits unless an uncompressed 16-bit format is chosen
         static Texture2D Bake(Material packer, Vector2Int resolution, bool hasAlpha){
             TextureFormat texFormat = hasAlpha ? TextureFormat.RGBA32 : TextureFormat.RGB24;
             RenderTexture rt = RenderTexture.GetTemporary(resolution.x, resolution.y, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
@@ -270,8 +246,6 @@ namespace Mochie {
             }
         }
 
-        // Writes the packed texture to disk and returns its asset path. A texture this material and property
-        // packed before is overwritten in place, keeping its references, platform overrides and changed settings.
         static string SavePackedTexture(Material mat, string packedMapName, Texture2D packed, bool hasAlpha){
             string matGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(mat));
             string tag = string.IsNullOrEmpty(matGuid) ? ImporterTag : $"{ImporterTag}:{matGuid}:{packedMapName}";
@@ -290,7 +264,6 @@ namespace Mochie {
 
             File.WriteAllBytes(FileUtil.GetPhysicalPath(path), packed.EncodeToPNG());
 
-            // The importer only exists after the first import, so new textures are imported twice
             if (isNew)
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
             TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
@@ -301,11 +274,6 @@ namespace Mochie {
             return path;
         }
 
-        // Without alpha, normal quality compression (BC1 on PC) is half the size of high quality (BC7).
-        // With alpha, normal quality (BC3) is the same size as BC7, so high quality costs nothing extra.
-        // userData stores the tag and the settings the last pack wanted. A setting that no longer matches
-        // was changed by the user and is kept. sRGB and alpha must match the content, so they're always set.
-        // Returns true if anything changed.
         internal static bool ApplyImportSettings(TextureImporter importer, Texture2D packed, bool hasAlpha, string tag, bool sRGB = false){
             TextureImporterAlphaSource alphaSource = hasAlpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
             int[] wanted = {
@@ -342,7 +310,6 @@ namespace Mochie {
             return importer.userData == tag || importer.userData.StartsWith(tag + "|", StringComparison.Ordinal);
         }
 
-        // Returns the settings stored by the last pack, or null if there are none (a new texture, or one packed before they were stored)
         static int[] GetLastWanted(string userData, string tag, int count){
             if (!userData.StartsWith(tag + "|", StringComparison.Ordinal))
                 return null;
@@ -357,9 +324,8 @@ namespace Mochie {
             return values;
         }
 
-        static string GetSavePath(Material mat, string packedMapName){
+        internal static string GetSavePath(Material mat, string packedMapName){
             string matPath = AssetDatabase.GetAssetPath(mat);
-            // Unsaved materials and materials outside Assets (which may be read-only packages) save into Assets
             bool inAssets = matPath.StartsWith("Assets/", StringComparison.Ordinal);
             string dir = inAssets ? Path.GetDirectoryName(matPath).Replace('\\', '/') : "Assets";
             string matName = string.IsNullOrEmpty(matPath) ? mat.name : Path.GetFileNameWithoutExtension(matPath);

@@ -1,25 +1,16 @@
 ﻿
-#include "../Common/Utilities.cginc"
-
-void CalculateTangentViewDir(inout v2f i){
-    i.tangentViewDir = normalize(i.tangentViewDir);
-    i.tangentViewDir.xy /= (i.tangentViewDir.z + 0.42);
-}
-
-// World space texture coordinates. Linear, so it also maps world directions into uv space
 float2 GetWorldCoords(float3 worldPos){
     float2 worldYZ = Rotate2D(worldPos.yz, -90);
-    float2 worldCoordSelect[3] = {worldPos.xy, -worldPos.xz, worldYZ};
-    return worldCoordSelect[_TexCoordSpaceSwizzle];
+    return _TexCoordSpaceSwizzle == 0 ? worldPos.xy : (_TexCoordSpaceSwizzle == 1 ? -worldPos.xz : worldYZ);
 }
 
-// View dir for the emission parallax, in the same space as the uvs. World uvs don't follow the mesh's
-// tangent frame, so map the view dir the same way as the uvs and measure depth along the surface normal
-float3 GetEmissionViewDir(v2f i, float3 viewDir){
-    float3 emissViewDir = i.tangentViewDir;
-    if (_TexCoordSpace == 1)
-        emissViewDir = float3(GetWorldCoords(viewDir), dot(viewDir, normalize(i.normal)));
-    return emissViewDir;
+float GetMaxRoughness(){
+    #if defined(_WORKFLOW_PACKED_ON)
+        float maxRoughness = _PackedRoughnessStrength;
+    #else
+        float maxRoughness = _Roughness;
+    #endif
+    return _GSAAToggle == 1 ? max(maxRoughness, _GSAAStrength) : maxRoughness;
 }
 
 void ApplyGSAA(float3 normal, inout float roughness){
@@ -33,13 +24,45 @@ void ApplyGSAA(float3 normal, inout float roughness){
     }
 }
 
+#if defined(_STOCHASTIC_SAMPLING_ON)
+    float _StochasticSharpness;
+    static float2 stochasticUV;
+    static StochasticSharpData stochasticData;
+#endif
+
+void InitializeStochasticSampling(float2 baseColorUV){
+    #if defined(_STOCHASTIC_SAMPLING_ON)
+        stochasticUV = baseColorUV;
+        stochasticData = GetStochasticSharpData(baseColorUV, _StochasticSharpness);
+    #endif
+}
+
 float4 SampleTexture(sampler2D tex, float2 uv){
     #if defined(_STOCHASTIC_SAMPLING_ON)
-        return tex2Dstoch(tex, uv);
+        float4 texSample;
+        [branch]
+        if (any(uv != stochasticUV))
+            texSample = tex2DstochSharp(tex, uv, _StochasticSharpness);
+        else
+            texSample = tex2DstochSharp(tex, stochasticData);
+        return texSample;
     #else
         return tex2D(tex, uv);
     #endif
-    return 0;
+}
+
+float4 SampleTexture(Texture2D tex, SamplerState ss, float2 uv){
+    #if defined(_STOCHASTIC_SAMPLING_ON)
+        float4 texSample;
+        [branch]
+        if (any(uv != stochasticUV))
+            texSample = tex2DstochSharp(tex, ss, uv, _StochasticSharpness);
+        else
+            texSample = tex2DstochSharp(tex, ss, stochasticData);
+        return texSample;
+    #else
+        return MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, ss, uv);
+    #endif
 }
 
 float FadeShadows (float3 worldPos, float atten) {
@@ -56,78 +79,35 @@ float3 ShadeSH9(float3 normal){
     return max(0, ShadeSH9(float4(normal,1)));
 }
 
-float2 GetFlipbookUV(float2 uv, float width, float height, float speed, float2 invertAxis){
-    float tile = fmod(trunc(_Time.y * speed), width*height);
-    float2 tileCount = float2(1.0, 1.0) / float2(width, height);
-    float tileY = abs(invertAxis.y * height - (floor(tile * tileCount.x) + invertAxis.y * 1));
-    float tileX = abs(invertAxis.x * width - ((tile - width * floor(tile * tileCount.x)) + invertAxis.x * 1));
-    return (uv + float2(tileX, tileY)) * tileCount;
-}
-
-float3 GetFlipbookNormals(v2f i, inout float flipbookBase, float mask){
-    float2 uv = frac(ScaleOffsetUV(i.uv, float2(_XScale, _YScale), 0));
-    float2 flipUV = GetFlipbookUV(uv, _Columns, _Rows, _Speed, float2(0,1));
-
-    float2 origUV = i.uv / float2(_Columns, _Rows) * float2(_XScale, _YScale);
-    float4 uvdd = float4(ddx(origUV), ddy(origUV));
-
-    flipbookBase = tex2Dgrad(_RainSheet, flipUV, uvdd.xy, uvdd.zw).g * mask;
+float3 GetFlipbookNormals(v2f i, float4 uvGrad, inout float flipbookBase, float mask){
+    float2 scale = float2(_XScale, _YScale);
     rainStrength = _Strength * mask;
-    return tex2DnormalSmooth(_RainSheet, flipUV, uvdd, rainStrength);
+    return GetDropletFlipbookNormal(_RainSheet, ScaleOffsetUV(i.uv, scale, 0), uvGrad * scale.xyxy, _Columns, _Rows, _Speed, _Strength, mask, flipbookBase);
 }
 
-#include "GlassKernels.cginc"
-
-float4 BlurredEmissionSample(float2 uv, float2 blurStr){
-    float4 blurCol = 0;
-    float2 uvBlur = uv;
-    
-    #if defined(_BLURQUALITY_ULTRA)
-        [unroll(71)]
-        for (uint index = 0; index < 71; ++index){
-            uvBlur.xy = uv.xy + (kernel71[index] * blurStr);
-            blurCol += tex2D(_EmissionMap, uvBlur);
-        }
-        blurCol /= 71;
-    #elif defined(_BLURQUALITY_HIGH)
-        [unroll(43)]
-        for (uint index = 0; index < 43; ++index){
-            uvBlur.xy = uv.xy + (kernel43[index] * blurStr);
-            blurCol += tex2D(_EmissionMap, uvBlur);
-        }
-        blurCol /= 43;
-    #elif defined(_BLURQUALITY_MED)
-        [unroll(22)]
-        for (uint index = 0; index < 22; ++index){
-            uvBlur.xy = uv.xy + (kernel22[index] * blurStr);
-            blurCol += tex2D(_EmissionMap, uvBlur);
-        }
-        blurCol /= 22;
-    #elif defined(_BLURQUALITY_LOW)
-        [unroll(16)]
-        for (uint index = 0; index < 16; ++index){
-            uvBlur.xy = uv.xy + (kernel16[index] * blurStr);
-            blurCol += tex2D(_EmissionMap, uvBlur);
-        }
-        blurCol /= 16;
-    #endif
-
-    return blurCol;
-}
-
-float4 GetEmission(v2f i, float3 viewDir, float3 normalMap, float2 blurStr){
+float4 GetEmission(v2f i, float3 viewDir, float3 normalMap, float roughness){
     float4 emission = 0;
     #if defined(_EMISSION_ON)
-        float emissMult = pow(_EmissionColor, 2.2) * _EmissionStrength;
+        float4 emissMult = float4(pow(_EmissionColor.rgb, 2.2) * _EmissionStrength, 1);
         #if !defined(META_PASS) && !defined(TWO_PASS_TRANSPARENCY)
             float2 offset = normalMap * _Refraction * 0.05;
-            float2 parallaxOffset = -_EmissionParallaxDepth * 0.1 * (viewDir.xy / max(viewDir.z, 1e-5));
+            float3 uvViewDir = i.tangentViewDir;
+            if (_TexCoordSpace == 1)
+                uvViewDir = float3(GetWorldCoords(viewDir), dot(viewDir, normalize(i.normal)));
+            float2 parallaxOffset = uvViewDir.xy * (-_EmissionParallaxDepth * 0.1 / max(abs(uvViewDir.z), 1e-5));
             float2 emissUV = TRANSFORM_TEX(i.uv, _EmissionMap) + (offset * _EmissionParallaxDepth) + parallaxOffset;
-            blurStr *= max(0, _EmissionParallaxDepth) * 2;
-            if (any(blurStr))
-                emission = BlurredEmissionSample(emissUV, blurStr) * emissMult;
+            float blurRadius = _Blur * roughness * max(0, _EmissionParallaxDepth) * 0.035;
+            float2 dx = ddx(emissUV);
+            float2 dy = ddy(emissUV);
+            bool quadBlurred = false;
+            [branch]
+            if (_Blur * GetMaxRoughness() * _EmissionParallaxDepth > 0)
+                quadBlurred = BlurQuadAny(blurRadius > 0);
+            [branch]
+            if (quadBlurred)
+                emission = BlurTexGradQuad(_EmissionMap, emissUV, blurRadius, _BlurSamples, dx, dy, i.pos.xy) * emissMult;
             else
-                emission = tex2D(_EmissionMap, emissUV) * emissMult;
+                emission = tex2Dgrad(_EmissionMap, emissUV, dx, dy) * emissMult;
         #else
             float2 emissUV = TRANSFORM_TEX(i.uv, _EmissionMap);
             emission = tex2D(_EmissionMap, emissUV) * emissMult;
@@ -136,62 +116,10 @@ float4 GetEmission(v2f i, float3 viewDir, float3 normalMap, float2 blurStr){
     return emission;
 }
 
-// based on https://www.toadstorm.com/blog/?p=742
-void ApplyExtraDroplets(v2f i, inout float3 rainNormal, inout float flipbookBase, float mask){
-    if (_DynamicDroplets > 0){
-        float2 dropletMaskUV = ScaleOffsetUV(i.uv, float2(_XScale, _YScale), 0);
-        float4 dropletMask = tex2Dbias(_DropletMask, float4(dropletMaskUV,0,-1));
-        float3 dropletMaskNormal = UnpackScaleNormal(float4(dropletMask.rg,1,1), _Strength*2*mask);
-        float droplets = Remap(dropletMask.b, 0, 1, -1, 1);
-        droplets += (_Time.y*(_Speed/200.0));
-        droplets = frac(droplets);
-        droplets = dropletMask.a - droplets;
-        droplets = Remap(droplets, 1-_DynamicDroplets, 1, 0, 1);
-        float dropletRough = smoothstep(0, 0.1, droplets);
-        droplets = smoothstep(0, 0.4, droplets);
-        // flipbookBase = smoothstep(0, 0.1, flipbookBase);
-        flipbookBase = saturate(flipbookBase + dropletRough);
-        rainNormal = lerp(rainNormal, dropletMaskNormal, droplets);
-    }
+void ApplyExtraDroplets(v2f i, float4 uvGrad, inout float3 rainNormal, inout float flipbookBase, float mask){
+    float2 scale = float2(_XScale, _YScale);
+    ApplyDynamicDroplets(_DropletMask, ScaleOffsetUV(i.uv, scale, 0), uvGrad * scale.xyxy, _DynamicDroplets, _Strength, _Speed, mask, rainNormal, flipbookBase);
 }
-
-float3 BlurredGrabpassSample(float2 uv, float2 blurStr){
-    float3 blurCol = 0;
-    float2 uvBlur = uv;
-    
-    #if defined(_BLURQUALITY_ULTRA)
-        [unroll(71)]
-        for (uint index = 0; index < 71; ++index){
-            uvBlur.xy = uv.xy + (kernel71[index] * blurStr);
-            blurCol += MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_GlassGrab, uvBlur);
-        }
-        blurCol /= 71;
-    #elif defined(_BLURQUALITY_HIGH)
-        [unroll(43)]
-        for (uint index = 0; index < 43; ++index){
-            uvBlur.xy = uv.xy + (kernel43[index] * blurStr);
-            blurCol += MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_GlassGrab, uvBlur);
-        }
-        blurCol /= 43;
-    #elif defined(_BLURQUALITY_MED)
-        [unroll(22)]
-        for (uint index = 0; index < 22; ++index){
-            uvBlur.xy = uv.xy + (kernel22[index] * blurStr);
-            blurCol += MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_GlassGrab, uvBlur);
-        }
-        blurCol /= 22;
-    #elif defined(_BLURQUALITY_LOW)
-        [unroll(16)]
-        for (uint index = 0; index < 16; ++index){
-            uvBlur.xy = uv.xy + (kernel16[index] * blurStr);
-            blurCol += MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_GlassGrab, uvBlur);
-        }
-        blurCol /= 16;
-    #endif
-
-    return blurCol;
-}
-
 
 float3 BoxProjection(float3 dir, float3 pos, float4 cubePos, float3 boxMin, float3 boxMax){
     #ifdef UNITY_SPECCUBE_BOX_PROJECTION
@@ -263,12 +191,13 @@ void callback_specular(inout accumulator_struct acc, in ltcgi_output output) {
 }
 
 float3 GetLTCGISpecularity(v2f i, float3 normal, float3 viewDir, float roughness){
+    float3 specularity = 0;
     if (_LTCGIStrength > 0){
         accumulator_struct acc = (accumulator_struct)0;
         LTCGI_Contribution(acc, i.worldPos, normal, viewDir, roughness * _LTCGIRoughness, 0);
-        return acc.specular * _LTCGIStrength;
+        specularity = acc.specular * _LTCGIStrength;
     }
-    return 0;
+    return specularity;
 }
 
 #endif

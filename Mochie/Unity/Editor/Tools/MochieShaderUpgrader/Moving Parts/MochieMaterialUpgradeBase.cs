@@ -18,6 +18,11 @@ namespace Mochie.ShaderUpgrader
         }
 
         /// <summary>
+        /// Name shown in dev logs
+        /// </summary>
+        public virtual string Name => GetType().Name;
+
+        /// <summary>
         /// Can this material be upgraded? Returning false here will skip this material.
         /// </summary>
         /// <param name="material">Material to be checked</param>
@@ -54,7 +59,7 @@ namespace Mochie.ShaderUpgrader
                 return false;
             
             #if MOCHIE_DEV
-            Debug.Log($"Running upgrade <b>{GetType().Name}</b> on Material <b>{material.name}</b>");
+            Debug.Log($"Running upgrade <b>{Name}</b> on Material <b>{material.name}</b>");
             #endif
 
             foreach(var action in PropertyActions)

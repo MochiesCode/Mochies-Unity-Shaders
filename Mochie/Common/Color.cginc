@@ -66,9 +66,9 @@ float3 linear_srgb_to_oklab(float3 c){
     float m = 0.2119034982 * c.x + 0.6806995451 * c.y + 0.1073969566 * c.z;
     float s = 0.0883024619 * c.x + 0.2817188376 * c.y + 0.6299787005 * c.z;
 
-    float l_ = pow(l, 1.0 / 3.0);
-    float m_ = pow(m, 1.0 / 3.0);
-    float s_ = pow(s, 1.0 / 3.0);
+    float l_ = sign(l) * pow(abs(l), 1.0 / 3.0);
+    float m_ = sign(m) * pow(abs(m), 1.0 / 3.0);
+    float s_ = sign(s) * pow(abs(s), 1.0 / 3.0);
 
     return float3(
         0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
@@ -114,9 +114,9 @@ float3 HueShift(float3 col, float hue){
 }
 
 // sRGB luminance(Y) values
-const float rY = 0.212655;
-const float gY = 0.715158;
-const float bY = 0.072187;
+static const float rY = 0.212655;
+static const float gY = 0.715158;
+static const float bY = 0.072187;
 
 // Inverse of sRGB "gamma" function. (approx 2.2)
 float inv_gam_sRGB(int ic) {

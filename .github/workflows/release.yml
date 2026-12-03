@@ -1,0 +1,97 @@
+# Runs when a release is published (the release skill creates it with the patch notes, which also creates the tag):
+# builds the VPM zips for com.mochie.shaders from Mochie/ and the Mochie Pro downloader (com.mochie.pro) from
+# ProDownloader/, attaches them to the release, and adds the version of both to the VPM listing (index.json on the
+# "listing" branch, which GitHub Pages serves so VCC/ALCOM can read it). The zips are attached after the release is
+# published, so the repo's immutable releases setting has to stay off.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+# Reruns of one release wait for each other. Different releases can run at once: the listing push below retries
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag, versions and changelog link, and guard against patron files
+        id: ver
+        # release_checks.py is the dev repo's .build/release_checks.py, which the release skill also runs before anything
+        # goes public (on the build, and on this commit before pushing it), so this should never be the first to fail
+        run: |
+          python3 -I .github/release_checks.py --free Mochie --downloader ProDownloader --tag "$TAG" --repo "$GITHUB_REPOSITORY"
+          version=$(jq -r .version Mochie/package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "zip=com.mochie.shaders-$version.zip" >> "$GITHUB_OUTPUT"
+          echo "pro_zip=com.mochie.pro-$version.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Check Mochie/ and ProDownloader/ are the trees the release skill checked
+        # The release skill pushes Mochie/ and ProDownloader/ only once their tree hashes equal the private build's, and
+        # records them in the commit message as "Checked-Tree: <hash>" and "Checked-Downloader: <hash>". A release of any
+        # other commit, or of either folder changed since, stops here.
+        run: |
+          want=$(git log -1 --format=%B | sed -n 's/^Checked-Tree: \([0-9a-f]\{40\}\)$/\1/p')
+          have=$(git rev-parse HEAD:Mochie)
+          [ -n "$want" ] && [ "$have" = "$want" ] || { echo "::error::Mochie/ is tree $have, but the tagged commit records ${want:-no checked tree}"; exit 1; }
+          want=$(git log -1 --format=%B | sed -n 's/^Checked-Downloader: \([0-9a-f]\{40\}\)$/\1/p')
+          have=$(git rev-parse HEAD:ProDownloader)
+          [ -n "$want" ] && [ "$have" = "$want" ] || { echo "::error::ProDownloader/ is tree $have, but the tagged commit records ${want:-no checked tree}"; exit 1; }
+
+      - name: Zip the packages
+        # -D: no folder entries, like build_vpm.py's zip (the format the VCC/vrc-get install tests used)
+        run: |
+          (cd Mochie && zip -q -r -X -D "../${{ steps.ver.outputs.zip }}" .)
+          (cd ProDownloader && zip -q -r -X -D "../${{ steps.ver.outputs.pro_zip }}" .)
+          sha256sum "${{ steps.ver.outputs.zip }}" "${{ steps.ver.outputs.pro_zip }}"
+
+      - name: Attach the zips to the release
+        run: gh release upload "$TAG" "${{ steps.ver.outputs.zip }}" "${{ steps.ver.outputs.pro_zip }}" --clobber
+
+      - name: Add the version to the listing
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          zip="${{ steps.ver.outputs.zip }}"; pro_zip="${{ steps.ver.outputs.pro_zip }}"
+          sha=$(sha256sum "$zip" | cut -d' ' -f1); pro_sha=$(sha256sum "$pro_zip" | cut -d' ' -f1)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp Mochie/package.json /tmp/package.json
+          cp ProDownloader/package.json /tmp/pro.json
+          pages="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
+          # Another release's run can push the listing in between, so a rejected push starts again from the new listing
+          for attempt in 1 2 3 4 5; do
+            if git fetch -q origin listing; then
+              git checkout -q -B listing FETCH_HEAD
+            else
+              git checkout -q --orphan "listing-$attempt"
+              git rm -rfq . || true
+              jq -n --arg url "$pages/index.json" '{name: "Mochie'"'"'s Unity Shaders", id: "com.mochie.vpm", url: $url, author: "Mochie", packages: {}}' > index.json
+            fi
+            jq --slurpfile pkg /tmp/package.json --slurpfile pro /tmp/pro.json --arg url "$base/$zip" --arg sha "$sha" \
+              --arg pro_url "$base/$pro_zip" --arg pro_sha "$pro_sha" \
+              '.packages["com.mochie.shaders"].versions[$pkg[0].version] = ($pkg[0] + {url: $url, zipSHA256: $sha})
+               | .packages["com.mochie.pro"].versions[$pro[0].version] = ($pro[0] + {url: $pro_url, zipSHA256: $pro_sha})' \
+              index.json > index.tmp || { echo "::error::couldn't add the entries to index.json"; exit 1; }
+            mv index.tmp index.json
+            # Pages serves the files as they are, without a Jekyll build
+            touch .nojekyll
+            git add index.json .nojekyll
+            # a rerun zips again (new file times, new sha), so it replaces the asset above and updates the entry here;
+            # the commit is skipped only when the entry is already exactly this
+            if git diff --cached --quiet; then echo "The listing already has this entry"; exit 0; fi
+            git commit -q -m "listing: add ${{ steps.ver.outputs.version }}"
+            if git push -q origin HEAD:refs/heads/listing; then exit 0; fi
+            echo "The listing changed while this run updated it, trying again"; sleep $((attempt * 5))
+          done
+          echo "::error::couldn't push the listing"; exit 1

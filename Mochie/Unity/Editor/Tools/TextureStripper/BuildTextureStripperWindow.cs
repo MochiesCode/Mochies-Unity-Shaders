@@ -30,7 +30,7 @@ namespace Mochie {
             public bool isExpanded = true;
         }
 
-        [MenuItem("Tools/Mochie/Build Texture Stripper", priority = 1002)]
+        [MenuItem("Tools/Mochie/Build Texture Stripper", priority = 2)]
         public static void ShowWindow() {
             var window = GetWindow<BuildTextureStripperWindow>("Texture Stripper");
             window.Show();
@@ -48,7 +48,6 @@ namespace Mochie {
         }
 
         private void OnEnable() {
-            // A resize queued before a script reload never runs, so don't let it block the next one
             resizeQueued = false;
             if (targetAvatarOrObject == null && Selection.activeGameObject != null) {
                 targetAvatarOrObject = Selection.activeGameObject;
@@ -81,8 +80,6 @@ namespace Mochie {
             EditorGUILayout.EndScrollView();
             EditorGUILayout.EndVertical();
 
-            // Content rects only have their real sizes during Repaint. The body fills the visible area, so the
-            // difference to the content is how much taller the window needs to be, whatever its tab and border take.
             if (docked) {
                 FitToContent(0f);
             }
@@ -91,9 +88,6 @@ namespace Mochie {
             }
         }
 
-        // A floating window is sized to its contents, with its min and max size set to match so it can't be
-        // resized by hand. Taller content than the screen fits scrolls instead. Docked windows are sized by
-        // their dock area, so they get the normal limits back.
         private void FitToContent(float windowHeight) {
             Vector2 size;
             if (docked) {
@@ -103,24 +97,20 @@ namespace Mochie {
                 float screenHeight = Screen.currentResolution.height / EditorGUIUtility.pixelsPerPoint - 100f;
                 size = new Vector2(FloatingWidth, Mathf.Min(Mathf.Ceil(windowHeight), screenHeight));
             }
-            // Sizes are compared within a pixel, since Unity can round them at fractional display scaling
             bool fits = docked
                 ? minSize == DockedMinSize && maxSize == DockedMaxSize
                 : Near(position.size, size) && Near(minSize, size) && Near(maxSize, size);
             if (fits || resizeQueued) return;
-            // Resizing during OnGUI would change the layout mid-pass
             resizeQueued = true;
             EditorApplication.delayCall += () => {
                 if (this == null) return;
                 resizeQueued = false;
-                // Changing the size limits can move a floating window, so keep where it was
                 Vector2 windowPos = position.position;
                 if (docked) {
                     minSize = DockedMinSize;
                     maxSize = DockedMaxSize;
                     return;
                 }
-                // Unity clamps each limit against the other, so the one that moves away from the current size goes first
                 if (size.y > maxSize.y || size.x > maxSize.x) {
                     maxSize = size;
                     minSize = size;
@@ -145,7 +135,6 @@ namespace Mochie {
                 EditorStyles.wordWrappedMiniLabel
             );
             EditorGUILayout.EndVertical();
-            EditorGUILayout.HelpBox("Work in progress, use at your own risk. This tool is experimental and may not work correctly in every project. Back up your project before using it, and check your builds with the test clone before uploading.", MessageType.Warning);
         }
 
         private void DrawSettingsSection() {
@@ -194,8 +183,21 @@ namespace Mochie {
 
         private void RunScan() {
             HashSet<string> animatedProps = BuildTextureStripperSettings.instance.CheckAnimations && targetAvatarOrObject != null ?
-                BuildTextureStripper.GetAnimatedPropertyNames(targetAvatarOrObject) : null;
+                BuildTextureStripper.GetAnimatedPropertyNames(GetAnimationRoots(targetAvatarOrObject)) : null;
             RunScan(animatedProps);
+        }
+
+        /// <summary>
+        /// The hierarchies a build checks for animations: the avatar the target is part of, or every root in the target's scene.
+        /// </summary>
+        private static List<GameObject> GetAnimationRoots(GameObject target) {
+#if VRC_SDK_VRCSDK3
+            var avatar = target.GetComponentInParent<VRC.SDKBase.VRC_AvatarDescriptor>(true);
+            if (avatar != null) return new List<GameObject> { avatar.gameObject };
+#endif
+            Scene scene = target.scene;
+            if (scene.IsValid() && scene.isLoaded) return scene.GetRootGameObjects().ToList();
+            return new List<GameObject> { target };
         }
 
         private void RunScan(HashSet<string> animatedProps) {
@@ -276,7 +278,7 @@ namespace Mochie {
             clone.name = targetAvatarOrObject.name + "_StrippedTest";
             Undo.RegisterCreatedObjectUndo(clone, "Create Stripped Test Clone");
 
-            var report = BuildTextureStripper.StripUnusedTextures(clone);
+            var report = BuildTextureStripper.StripUnusedTextures(clone, GetAnimationRoots(targetAvatarOrObject));
             Selection.activeGameObject = clone;
 
             EditorUtility.DisplayDialog(
@@ -289,7 +291,6 @@ namespace Mochie {
         private void CleanInPlace() {
             if (targetAvatarOrObject == null) return;
 
-            // These are shared project assets, so protect anything animated in the open scenes, not just on the target.
             HashSet<string> animatedProps = null;
             if (BuildTextureStripperSettings.instance.CheckAnimations) {
                 var roots = new List<GameObject> { targetAvatarOrObject };
@@ -300,7 +301,6 @@ namespace Mochie {
                 animatedProps = BuildTextureStripper.GetAnimatedPropertyNames(roots);
             }
 
-            // Rescan so materials changed since the last scan aren't cleaned against stale results
             RunScan(animatedProps);
 
             var cleanable = new List<KeyValuePair<Material, List<UnusedTextureInfo>>>();

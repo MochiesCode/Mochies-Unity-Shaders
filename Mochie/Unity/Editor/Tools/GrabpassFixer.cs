@@ -3,12 +3,9 @@ using UnityEditor;
 
 namespace Mochie {
 
-    // Grabpasses used to be tagged "LightMode"="Always" and are now tagged "LightMode"="GrabPass".
-    // Materials saved before the change have "Always" in their disabled passes instead of "GrabPass",
-    // so their grabpass keeps running with SSR/distortion off until the material is opened in the inspector.
     public static class GrabpassFixer {
 
-        [MenuItem("Tools/Mochie/Fix Old Grabpass Settings", priority = 1022)]
+        [MenuItem("Tools/Mochie/Fix Old Grabpass Settings", priority = 22)]
         public static void FixAllMaterials(){
             if (!EditorUtility.DisplayDialog("Fix Old Grabpass Settings",
                 "Scans every material in the project that uses Mochie Standard, Splat Mapping, Glass, Water or Particles, and turns off grabpasses that are left running by settings from older versions.\n\nThis can take a while on large projects.",
@@ -38,7 +35,6 @@ namespace Mochie {
                 return false;
 
             #if UNITY_2022_1_OR_NEWER
-            // Variants inherit the fix from their parent
             if (mat.parent != null)
                 return false;
             #endif
@@ -50,30 +46,31 @@ namespace Mochie {
                     grabpass = mat.GetInt("_SSRToggle") == 1;
                     always = true;
                     break;
-                case "Mochie/Standard Lite":
                 case "Mochie/Standard Mobile":
                     grabpass = false;
                     always = true;
                     break;
                 case "Mochie/Glass":
+                case "Mochie/Glass (Two Pass)":
                     grabpass = mat.GetInt("_BlendMode") == 0;
                     always = true;
                     break;
                 case "Mochie/Water":
-                case "Mochie/Water (Tessellated)":
+                case "Mochie/Water Pro":
+                case "Hidden/Mochie/Water Pro (Tessellated)":
                     grabpass = mat.GetInt("_TransparencyMode") == 2;
-                    always = true;
+                    always = UnderwaterWaterLink.IsUnderwaterOn(mat) && WaterSettings.UsesUnderwaterGrab(mat);
                     break;
                 case "Mochie/Particles":
-                case "Mochie/Particles X":
-                    // Particles X uses "Always" for its outline pass
+                case "Mochie/Particles Pro":
                     int blendMode = mat.GetInt("_BlendMode");
                     grabpass = mat.GetInt("_Distortion") == 1 && blendMode != 6;
-                    always = mat.GetInt("_Outlines") == 1 && blendMode == 6;
+                    always = MGUI.IsProVersion(mat) && mat.GetInt("_Outlines") == 1 && blendMode == 6;
                     break;
                 default:
                     return false;
             }
+            grabpass &= !MGUI.IsMobileBuildTarget();
 
             if (mat.GetShaderPassEnabled("GrabPass") == grabpass && mat.GetShaderPassEnabled("Always") == always)
                 return false;

@@ -8,7 +8,8 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     float3 viewDir, tangentViewDir;
     float3x3 tangentToWorld = ConstructTBNMatrix(i, isFrontFace);
     CalculateViewDirection(i, tangentToWorld, viewDir, tangentViewDir);
-    ApplyParallaxHeight(i, viewDir, tangentViewDir, isFrontFace);
+    ApplyParallaxHeight(i, viewDir, isFrontFace);
+    InitializeStochasticSampling(i);
     
     // For triplanar
     // Easier to just make these global instead of making a struct and passing them around
@@ -22,19 +23,17 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     id.baseColor.r += defaultSampler.r;
     id.baseColor.r += defaultDetailSampler.r;
 
-    #if defined(_WORKFLOW_SPECULAR_ON)
-        float3 specularColor = id.specular.rgb;
-    #else
-        float3 specularColor = lerp(unity_ColorSpaceDielectricSpec.rgb, id.baseColor, id.metallic);
-    #endif
+    float omr;
+    float3 specularColor = GetSpecularTint(id, omr);
+    float3 diffuseColor = id.baseColor.rgb * omr;
 
     UnityMetaInput o = (UnityMetaInput)0;
     #ifdef EDITOR_VISUALIZATION
-        o.Albedo = id.baseColor;
+        o.Albedo = diffuseColor;
         o.VizUV = i.vizUV;
         o.LightCoord = i.lightCoord;
     #else
-        o.Albedo = id.baseColor + specularColor * ((id.roughness * id.roughness) * 0.5);
+        o.Albedo = diffuseColor + specularColor * ((id.roughness * id.roughness) * 0.5);
     #endif
     o.SpecularColor = specularColor;
     o.Emission = id.emission;

@@ -7,20 +7,17 @@ using Mochie;
 
 namespace Mochie {
 
-    public class ScreenFXEditor : ShaderGUI {
+    public class ScreenFXEditor : ShaderGUI, IBuildTargetSyncCallback, IPostMaterialUpgradeCallback {
 
         public enum BlendingModes {Opaque, Alpha, Premultiplied, Additive, Soft_Additive, Multiply, Multiply_2x}
 
-        GUIContent screenTexLabel = new GUIContent("Texture");
-        GUIContent shakeNoiseTexLabel = new GUIContent("Noise Texture");
-        GUIContent normalMapLabel = new GUIContent("Normal Map");
-        GUIContent tpTexLabel = new GUIContent("Texture");
-        GUIContent tpNoiseTexLabel = new GUIContent("Noise Texture");
         
         public static Dictionary<Material, Toggles> foldouts = new Dictionary<Material, Toggles>();
 
         Toggles toggles = new Toggles(new string[] {
+                "Shader Variant",
                 "General",
+                "Global Falloff",
                 "Filtering",
                 "Filtering ",
                 "Shake",
@@ -38,6 +35,9 @@ namespace Mochie {
                 "Triplanar ",
                 "Outline",
                 "Outline ",
+                "Thickness",
+                "Base Line Opacity",
+                "Mix Line Opacity",
                 "Misc",
                 "Misc ",
                 "Letterbox",
@@ -53,27 +53,40 @@ namespace Mochie {
                 "Audio Link",
                 "Image Overlay ",
                 "Sobel Filter",
-        }, 0);
+                "Render Settings",
+        }, 1, "ScreenFX-Shader", new Dictionary<string, string> {
+                { "Zoom", "zoom-" },
+                { "Image Overlay", "image-overlay-" },
+                { "Triplanar", "triplanar-" },
+                { "Outline", "outline-" },
+                { "Fog", "fog-" },
+                { "Misc", "misc-" },
+                { "Filtering ", "audio-link" },
+                { "Shake ", "audio-link" },
+                { "Distortion ", "audio-link" },
+                { "Blur ", "audio-link" },
+                { "Noise ", "audio-link" },
+                { "Zoom ", "audio-link" },
+                { "Image Overlay ", "audio-link" },
+                { "Fog ", "audio-link" },
+                { "Triplanar ", "audio-link" },
+                { "Outline ", "audio-link" },
+                { "Misc ", "audio-link" },
+                { "Thickness", "audio-link" },
+                { "Base Line Opacity", "audio-link" },
+                { "Mix Line Opacity", "audio-link" },
+        });
 
-        string versionLabel = "v1.22";
+        string versionLabel = "v1.23";
         
         // Commonly used strings
-        string strengthLabel = "Strength";
-        string fadeLabel = "Fade";
-        string radiusLabel = "Radius";
-        string minLabel = "Min Range";
-        string maxLabel = "Max Range";
-        string p2oLabel = "Player to Object";
-        string ugfLabel = "Use Global Falloff";
-        string colorLabel = "Color";
-        string speedXLabel = "Speed X";
-        string speedYLabel = "Speed Y";
-        string speedLabel = "Speed";
 
         // General
         // MaterialProperty _MirrorRenderMode = null;
         MaterialProperty _CameraRenderMode = null;
+        MaterialProperty _TimeSource = null;
         MaterialProperty _BlendMode = null;
+        MaterialProperty _QueueOffset = null;
         MaterialProperty _FalloffMode = null;
         MaterialProperty _MinRange = null;
         MaterialProperty _MaxRange = null;
@@ -114,6 +127,7 @@ namespace Mochie {
         MaterialProperty _MonoTint = null;
 
         // Shake
+        MaterialProperty _ShakeToggle = null;
         MaterialProperty _ShakeModel = null;
         MaterialProperty _ShakeUseGlobal = null;
         MaterialProperty _ShakeMinRange = null;
@@ -129,6 +143,7 @@ namespace Mochie {
         MaterialProperty _ShakeSpeedXY = null;
 
         // Distortion
+        MaterialProperty _DistortionToggle = null;
         MaterialProperty _DistortionModel = null;
         MaterialProperty _DistortionUseGlobal = null;
         MaterialProperty _DistortionMinRange = null;
@@ -145,6 +160,7 @@ namespace Mochie {
         MaterialProperty _DistortionP2O = null;
 
         // Blur
+        MaterialProperty _BlurToggle = null;
         MaterialProperty _BlurModel = null;
         MaterialProperty _BlurUseGlobal = null;
         MaterialProperty _BlurMinRange = null;
@@ -158,6 +174,7 @@ namespace Mochie {
         MaterialProperty _BlurOpacity = null;
         MaterialProperty _BlurStr = null;
         MaterialProperty _DoFP2O = null;
+        MaterialProperty _BlurDepthAware = null;
         MaterialProperty _DoFFade = null;
         MaterialProperty _DoFRadius = null;
         MaterialProperty _PixelationStr = null;
@@ -200,6 +217,7 @@ namespace Mochie {
         // MaterialProperty _HeightFalloff = null;
 
         // Zoom
+        MaterialProperty _ZoomToggle = null;
         MaterialProperty _Zoom = null;
         MaterialProperty _ZoomUseGlobal = null;
         MaterialProperty _ZoomMinRange = null;
@@ -214,6 +232,7 @@ namespace Mochie {
         MaterialProperty _ZoomStrB = null;
 
         // SST
+        MaterialProperty _SSTToggle = null;
         MaterialProperty _SST = null;
         MaterialProperty _SSTUseGlobal = null;
         MaterialProperty _SSTMinRange = null;
@@ -238,6 +257,7 @@ namespace Mochie {
         MaterialProperty _ManualScrub = null;
 
         // Triplanar
+        MaterialProperty _TriplanarToggle = null;
         MaterialProperty _Triplanar = null;
         MaterialProperty _TPUseGlobal = null;
         MaterialProperty _TPMinRange = null;
@@ -341,6 +361,7 @@ namespace Mochie {
         MaterialProperty _OutlineThreshAlt = null;
         MaterialProperty _OutlineColAlt = null;
         MaterialProperty _BackgroundCol = null;
+        MaterialProperty _OutlineToggle = null;
         MaterialProperty _OutlineType = null;
         MaterialProperty _OutlineThiccS = null;
         MaterialProperty _OLUseGlobal = null;
@@ -429,6 +450,7 @@ namespace Mochie {
                 Vector3 position = meshRenderer.transform.position;
                 Toggles toggles = foldouts[material];
                 bool drewGlobal = false;
+                bool pro = MGUI.IsProVersion(material);
 
                 if (toggles.GetState("General")){
                     DrawFeatureGizmo(meshRenderer, material, "_FalloffMode", "_MinRange", "_MaxRange", "_BoxSize", "_BoxOffset", "_BlendDistance", Color.yellow, new Color(0.9f, 0.9f, 0.3f, 1f));
@@ -474,7 +496,7 @@ namespace Mochie {
                         drewGlobal = true;
                     }
                 }
-                if (toggles.GetState("Zoom")){
+                if (pro && toggles.GetState("Zoom")){
                     if (material.GetFloat("_ZoomUseGlobal") == 0)
                         DrawFeatureGizmo(meshRenderer, material, "_ZoomFalloffMode", "_ZoomMinRange", "_ZoomMaxRange", "_ZoomBoxSize", "_ZoomBoxOffset", "_ZoomBlendDistance", Color.white, new Color(0.5f, 0.5f, 0.5f, 1f));
                     else if (!drewGlobal){
@@ -482,7 +504,7 @@ namespace Mochie {
                         drewGlobal = true;
                     }
                 }
-                if (toggles.GetState("Image Overlay")){
+                if (pro && toggles.GetState("Image Overlay")){
                     if (material.GetFloat("_SSTUseGlobal") == 0)
                         DrawFeatureGizmo(meshRenderer, material, "_SSTFalloffMode", "_SSTMinRange", "_SSTMaxRange", "_SSTBoxSize", "_SSTBoxOffset", "_SSTBlendDistance", Color.white, new Color(0.5f, 0.5f, 0.5f, 1f));
                     else if (!drewGlobal){
@@ -490,7 +512,7 @@ namespace Mochie {
                         drewGlobal = true;
                     }
                 }
-                if (toggles.GetState("Fog")){
+                if (pro && toggles.GetState("Fog")){
                     if (material.GetFloat("_FogUseGlobal") == 0)
                         DrawFeatureGizmo(meshRenderer, material, "_FogFalloffMode", "_FogMinRange", "_FogMaxRange", "_FogBoxSize", "_FogBoxOffset", "_FogBlendDistance", Color.white, new Color(0.5f, 0.5f, 0.5f, 1f));
                     else if (!drewGlobal){
@@ -498,7 +520,7 @@ namespace Mochie {
                         drewGlobal = true;
                     }
                 }
-                if (toggles.GetState("Triplanar")){
+                if (pro && toggles.GetState("Triplanar")){
                     if (material.GetFloat("_TPUseGlobal") == 0)
                         DrawFeatureGizmo(meshRenderer, material, "_TPFalloffMode", "_TPMinRange", "_TPMaxRange", "_TPBoxSize", "_TPBoxOffset", "_TPBlendDistance", Color.white, new Color(0.5f, 0.5f, 0.5f, 1f));
                     else if (!drewGlobal){
@@ -506,7 +528,7 @@ namespace Mochie {
                         drewGlobal = true;
                     }
                 }
-                if (toggles.GetState("Outline")){
+                if (pro && toggles.GetState("Outline")){
                     if (material.GetFloat("_OLUseGlobal") == 0)
                         DrawFeatureGizmo(meshRenderer, material, "_OLFalloffMode", "_OLMinRange", "_OLMaxRange", "_OLBoxSize", "_OLBoxOffset", "_OLBlendDistance", new Color(1f, 0.647f, 0f, 1f), new Color(1f, 0.847f, 0.2f, 1f));
                     else if (!drewGlobal){
@@ -517,36 +539,45 @@ namespace Mochie {
             }
         }
 
-        void DoFalloffSettings(MaterialEditor me, MaterialProperty useGlobal, MaterialProperty falloffMode, MaterialProperty minRange, MaterialProperty maxRange, MaterialProperty boxSize, MaterialProperty boxOffset, MaterialProperty blendDistance){
-            me.ShaderProperty(useGlobal, ugfLabel);
-            if (useGlobal.floatValue == 0){
-                MGUI.PropertyGroup(()=>{
-                    me.ShaderProperty(falloffMode, "Shape");
+        void DoFalloffSettings(TabMaterialEditor me, MaterialProperty useGlobal, MaterialProperty falloffMode, MaterialProperty minRange, MaterialProperty maxRange, MaterialProperty boxSize, MaterialProperty boxOffset, MaterialProperty blendDistance){
+            MGUI.PropertyGroup(()=>{
+                me.ShaderProperty(useGlobal, Tips.useGlobalFalloffLabel);
+                if (useGlobal.floatValue == 0){
+                    me.ShaderProperty(falloffMode, Tips.shapeLabel);
                     if (falloffMode.floatValue == 0){
-                        me.ShaderProperty(minRange, minLabel);
-                        me.ShaderProperty(maxRange, maxLabel);
+                        me.ShaderProperty(minRange, Tips.minRangeLabel);
+                        me.ShaderProperty(maxRange, Tips.maxRangeLabel);
                     }
                     else {
-                        MGUI.Vector3Field(boxSize, "Box Size", false);
-                        MGUI.Vector3Field(boxOffset, "Box Offset", false);
-                        me.ShaderProperty(blendDistance, "Blend Distance");
+                        MGUI.Vector3Field(boxSize, Tips.boxSizeLabel, false);
+                        MGUI.Vector3Field(boxOffset, Tips.boxOffsetLabel, false);
+                        me.ShaderProperty(blendDistance, Tips.blendDistanceLabel);
                     }
-                });
-            }
-            else MGUI.Space6();
+                }
+            });
         }
 
-        public override void OnGUI(MaterialEditor me, MaterialProperty[] props) {
+        public override void OnMaterialPreviewGUI(MaterialEditor materialEditor, Rect r, GUIStyle background){
+            MGUI.DoNoPreview(r);
+        }
+
+        public override void OnMaterialInteractivePreviewGUI(MaterialEditor materialEditor, Rect r, GUIStyle background){
+            MGUI.DoNoPreview(r);
+        }
+
+        public override void OnMaterialPreviewSettingsGUI(MaterialEditor materialEditor){}
+
+        public override void OnGUI(MaterialEditor materialEditor, MaterialProperty[] props) {
+            TabMaterialEditor me = new TabMaterialEditor(materialEditor);
             Material mat = (Material)me.target;
 
             if (!me.isVisible)
                 return;
+            bool isScreenFXPro = MGUI.IsProVersion(mat);
             foreach (var property in GetType().GetFields(bindingFlags)){
                 if (property.FieldType == typeof(MaterialProperty))
-                    property.SetValue(this, FindProperty(property.Name, props));
+                    property.SetValue(this, FindProperty(property.Name, props, isScreenFXPro));
             }
-
-            bool isSFXX = MGUI.IsXVersion(mat);
 
             // Add mat to foldout dictionary if it isn't in there yet
             if (!foldouts.ContainsKey(mat))
@@ -554,46 +585,85 @@ namespace Mochie {
 
             ApplyMaterialSettings(mat);
             SetBlendMode(mat);
+            foreach (Material m in me.targets)
+                SetRenderQueue(m);
 
             string headerText = "SCREEN FX";
-            if (isSFXX) headerText += " X";
-            MGUI.DoHeader(headerText);
+            if (isScreenFXPro) headerText += " PRO";
+            Rect header = MGUI.DoHeader(headerText);
+
+            if (MGUI.IsMobileBuildTarget()){
+                MGUI.DisplayInfo("Screen FX doesn't render on mobile platforms. Its settings show while the build target is PC.");
+                MGUI.DoFooter(versionLabel, "ScreenFX-Shader");
+                return;
+            }
+
+            List<string> depthFeatures = new List<string>();
+            if (_DistortionToggle.floatValue == 1 && _DistortionModel.floatValue == 1)
+                depthFeatures.Add("Triplanar Distortion");
+            if (_BlurToggle.floatValue == 1 && _DoF.floatValue == 1){
+                depthFeatures.Add("Depth of Field");
+                if (_BlurModel.floatValue == 0 && _BlurDepthAware.floatValue == 1)
+                    depthFeatures.Add("Depth Aware Blur");
+            }
+            if (isScreenFXPro){
+                if (_TriplanarToggle.floatValue == 1) depthFeatures.Add("Triplanar");
+                if (_OutlineToggle.floatValue == 1) depthFeatures.Add("Outline");
+                if (_Fog.floatValue == 1) depthFeatures.Add("Fog");
+                if (_DepthBufferToggle.floatValue == 1) depthFeatures.Add("Depth Buffer");
+            }
+            MGUI.DepthLightButton(header, depthFeatures);
 
             EditorGUI.BeginChangeCheck(); {
 
-                // Global
-                Foldouts.DoFoldout(foldouts, mat, "General", 1, Foldouts.Style.StandardButton);
-                if (Foldouts.DoFoldoutButton(MGUI.collapseLabel, 11)) Toggles.CollapseFoldouts(mat, foldouts, 1);
-                if (Foldouts.BeginFoldout(foldouts, mat, "General")) {
+                // Shader Variant
+                Foldouts.DoFoldout(foldouts, mat, "Shader Variant", 1, Foldouts.Style.StandardButton);
+                if (Foldouts.DoFoldoutButton(MGUI.collapseLabel, 11)) Toggles.CollapseFoldouts(mat, foldouts, 2);
+                if (Foldouts.BeginFoldout(foldouts, mat, "Shader Variant")) {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
-                        me.ShaderProperty(_DisplayGlobalGizmo, "Display Range Gizmos");
-                        me.RenderQueueField();
-                        // me.ShaderProperty(_MirrorRenderMode, "VRC Mirror");
-                        me.ShaderProperty(_CameraRenderMode, "VRC Handheld Camera");
-                        EditorGUI.BeginChangeCheck();
-                        me.ShaderProperty(_BlendMode, "Blending Mode");
-                        MGUI.Space4();
-                        if (EditorGUI.EndChangeCheck())
-                            SetBlendMode(mat);
-                        if (_BlendMode.floatValue > 0)
-                            me.ShaderProperty(_Opacity, "Opacity");
-                        if (_BlendMode.floatValue > 1)
-                            MGUI.DisplayInfo("Blend modes other than opaque and alpha use the global falloff to fade out the entire material. This is because these blend modes change screen values by default and need to falloff based on something, even when no effects are enabled.");
-                        GUILayout.Label("Global Falloff", EditorStyles.boldLabel);
-                        MGUI.SpaceN2();
-                        me.ShaderProperty(_FalloffMode, "Shape");
-                        if (_FalloffMode.floatValue == 0){
-                            me.ShaderProperty(_MinRange, minLabel);
-                            me.ShaderProperty(_MaxRange, maxLabel);
-                        }
-                        else {
-                            MGUI.Vector3Field(_BoxSize, "Box Size", false);
-                            MGUI.Vector3Field(_BoxOffset, "Box Offset", false);
-                            me.ShaderProperty(_BlendDistance, "Blend Distance");
-                        }
+                            // me.ShaderProperty(_MirrorRenderMode, "VRC Mirror");
+                            me.ShaderProperty(_CameraRenderMode, Tips.vrcHandheldCameraLabel);
+                            me.ShaderProperty(_TimeSource, Tips.timeSourceLabel);
+                            EditorGUI.BeginChangeCheck();
+                            me.ShaderProperty(_BlendMode, Tips.blendingModeLabel);
+                            if (EditorGUI.EndChangeCheck())
+                                SetBlendMode(mat);
+                            if (_BlendMode.floatValue > 0)
+                                me.ShaderProperty(_Opacity, Tips.opacityLabel);
+                            if (_BlendMode.floatValue > 1)
+                                MGUI.DisplayInfo("Blend modes other than opaque and alpha use the global falloff to fade out the entire material. This is because these blend modes change screen values by default and need to falloff based on something, even when no effects are enabled.");
                         });
                     });
+                }
+                Foldouts.EndFoldout();
+
+                // Global
+                if (Foldouts.DoFoldout(foldouts, mat, "General", Foldouts.Style.Standard)) {
+                    MGUI.PropertyGroupParent(()=>{
+                        MGUI.PropertyGroup(()=>{
+                            me.ShaderProperty(_DisplayGlobalGizmo, Tips.displayRangeGizmosLabel);
+                        });
+                    });
+
+                    if (Foldouts.DoFoldout(foldouts, mat, "Global Falloff", Foldouts.Style.Thin)) {
+                        MGUI.PropertyGroupParent(()=>{
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_FalloffMode, Tips.shapeLabel);
+                                if (_FalloffMode.floatValue == 0){
+                                    me.ShaderProperty(_MinRange, Tips.minRangeLabel);
+                                    me.ShaderProperty(_MaxRange, Tips.maxRangeLabel);
+                                }
+                                else {
+                                    MGUI.Vector3Field(_BoxSize, Tips.boxSizeLabel, false);
+                                    MGUI.Vector3Field(_BoxOffset, Tips.boxOffsetLabel, false);
+                                    me.ShaderProperty(_BlendDistance, Tips.blendDistanceLabel);
+                                }
+                            });
+                        });
+                    }
+                    Foldouts.EndFoldout();
+                    MGUI.Space6();
                 }
                 Foldouts.EndFoldout();
 
@@ -601,36 +671,38 @@ namespace Mochie {
                 if (Foldouts.DoFoldout(foldouts, mat, me, _FilterModel, "Filtering", Foldouts.Style.StandardToggle)) {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.ToggleGroup(_FilterModel.floatValue == 0);
-                        me.ShaderProperty(_FilterStrength, "Opacity");
+                        MGUI.PropertyGroup(()=>{
+                            me.ShaderProperty(_FilterStrength, Tips.opacityLabel);
+                        });
                         DoFalloffSettings(me, _ColorUseGlobal, _ColorFalloffMode, _ColorMinRange, _ColorMaxRange, _ColorBoxSize, _ColorBoxOffset, _ColorBlendDistance);
                         MGUI.PropertyGroup(()=>{
-                            me.ShaderProperty(_Color, "Tint");
+                            me.ShaderProperty(_Color, Tips.tintLabel);
                             if (_AutoShift.floatValue == 0)
-                                me.ShaderProperty(_Hue, "Hue");
+                                me.ShaderProperty(_Hue, Tips.hueLabel);
                             else
-                                me.ShaderProperty(_AutoShiftSpeed, "Shift Speed");
-                            me.ShaderProperty(_HueMode, Tips.hueModeText);
-                            me.ShaderProperty(_MonoTint, Tips.monoTintText);
-                            me.ShaderProperty(_AutoShift, "Auto Hue Shift");
+                                me.ShaderProperty(_AutoShiftSpeed, Tips.shiftSpeedLabel);
+                            me.ShaderProperty(_HueMode, Tips.hueModeLabel);
+                            me.ShaderProperty(_MonoTint, Tips.monoTintLabel);
+                            me.ShaderProperty(_AutoShift, Tips.autoHueShiftLabel);
                         });
                         MGUI.PropertyGroup(()=>{
-                            MGUI.Vector3FieldRGB(_RGB, "RGB Multiplier");
-                            me.ShaderProperty(_Brightness, "Brightness");
-                            me.ShaderProperty(_Contrast, "Contrast");
-                            me.ShaderProperty(_HDR, "HDR");
-                            MGUI.ToggleFloat(me, "Image Clamp", _ClampToggle, _ClampMax);
+                            MGUI.Vector3FieldRGB(_RGB, Tips.rgbMultiplierLabel);
+                            me.ShaderProperty(_Brightness, Tips.brightnessLabel);
+                            me.ShaderProperty(_Contrast, Tips.contrastLabel);
+                            me.ShaderProperty(_HDR, Tips.hdrLabel);
+                            MGUI.ToggleFloat(me, Tips.imageClampLabel, _ClampToggle, _ClampMax);
                         });
                         MGUI.PropertyGroup(()=>{
-                            me.ShaderProperty(_Saturation, "Saturation");
-                            me.ShaderProperty(_SaturationR, "Red Saturation");
-                            me.ShaderProperty(_SaturationG, "Green Saturation");
-                            me.ShaderProperty(_SaturationB, "Blue Saturation");
+                            me.ShaderProperty(_Saturation, Tips.saturationLabel);
+                            me.ShaderProperty(_SaturationR, Tips.redSaturationLabel);
+                            me.ShaderProperty(_SaturationG, Tips.greenSaturationLabel);
+                            me.ShaderProperty(_SaturationB, Tips.blueSaturationLabel);
                         });
                         MGUI.PropertyGroup(()=>{
-                            me.ShaderProperty(_Invert, "Invert");
-                            me.ShaderProperty(_InvertR, "Red Inversion");
-                            me.ShaderProperty(_InvertG, "Green Inversion");
-                            me.ShaderProperty(_InvertB, "Blue Inversion");
+                            me.ShaderProperty(_Invert, Tips.invertLabel);
+                            me.ShaderProperty(_InvertR, Tips.redInversionLabel);
+                            me.ShaderProperty(_InvertG, Tips.greenInversionLabel);
+                            me.ShaderProperty(_InvertB, Tips.blueInversionLabel);
                         });
                         MGUI.ToggleGroupEnd();
                     });
@@ -638,20 +710,23 @@ namespace Mochie {
                 Foldouts.EndFoldout();
 
                 // Shake
-                if (Foldouts.DoFoldout(foldouts, mat, me, _ShakeModel, "Shake", Foldouts.Style.StandardToggle)) {
+                if (Foldouts.DoFoldout(foldouts, mat, me, _ShakeToggle, "Shake", Foldouts.Style.StandardToggle)) {
                     MGUI.PropertyGroupParent(()=>{
-                        MGUI.ToggleGroup(_ShakeModel.floatValue == 0);
+                        MGUI.ToggleGroup(_ShakeToggle.floatValue == 0);
+                        MGUI.PropertyGroup(()=>{
+                            me.ShaderProperty(_ShakeModel, Tips.modeLabel);
+                        });
                         DoFalloffSettings(me, _ShakeUseGlobal, _ShakeFalloffMode, _ShakeMinRange, _ShakeMaxRange, _ShakeBoxSize, _ShakeBoxOffset, _ShakeBlendDistance);
                         MGUI.PropertyGroup(()=>{
-                            if (_ShakeModel.floatValue < 3){
-                                me.ShaderProperty(_Amplitude, "Amplitude");
-                                me.ShaderProperty(_ShakeSpeedX, speedXLabel);
-                                me.ShaderProperty(_ShakeSpeedY, speedYLabel);
+                            if (_ShakeModel.floatValue < 2){
+                                me.ShaderProperty(_Amplitude, Tips.amplitudeLabel);
+                                me.ShaderProperty(_ShakeSpeedX, Tips.speedXLabel);
+                                me.ShaderProperty(_ShakeSpeedY, Tips.speedYLabel);
                             }
-                            if (_ShakeModel.floatValue == 3){
-                                me.TexturePropertySingleLine(shakeNoiseTexLabel, _ShakeNoiseTex);
-                                me.ShaderProperty(_Amplitude, "Amplitude");
-                                me.ShaderProperty(_ShakeSpeedXY, speedLabel);
+                            if (_ShakeModel.floatValue == 2){
+                                me.TexturePropertySingleLine(Tips.noiseTextureLabel, _ShakeNoiseTex);
+                                me.ShaderProperty(_Amplitude, Tips.amplitudeLabel);
+                                me.ShaderProperty(_ShakeSpeedXY, Tips.speedLabel);
                             }
                         });
                         MGUI.ToggleGroupEnd();
@@ -660,22 +735,24 @@ namespace Mochie {
                 Foldouts.EndFoldout();
 
                 // Distortion
-                if (Foldouts.DoFoldout(foldouts, mat, me, _DistortionModel, "Distortion", Foldouts.Style.StandardToggle)) {
+                if (Foldouts.DoFoldout(foldouts, mat, me, _DistortionToggle, "Distortion", Foldouts.Style.StandardToggle)) {
                     MGUI.PropertyGroupParent(()=>{
-                        MGUI.ToggleGroup(_DistortionModel.floatValue == 0);
+                        MGUI.ToggleGroup(_DistortionToggle.floatValue == 0);
+                        MGUI.PropertyGroup(()=>{
+                            me.ShaderProperty(_DistortionModel, Tips.modeLabel);
+                        });
                         DoFalloffSettings(me, _DistortionUseGlobal, _DistortionFalloffMode, _DistortionMinRange, _DistortionMaxRange, _DistortionBoxSize, _DistortionBoxOffset, _DistortionBlendDistance);
                         MGUI.PropertyGroup(()=>{
-                            me.TexturePropertySingleLine(normalMapLabel, _NormalMap);
+                            me.TexturePropertySingleLine(Tips.normalMapLabel, _NormalMap);
                             me.TextureScaleOffsetProperty(_NormalMap);
-                            me.ShaderProperty(_DistortionStr, strengthLabel);
-                            me.ShaderProperty(_DistortionSpeed, speedLabel);
+                            me.ShaderProperty(_DistortionStr, Tips.strengthLabel);
+                            me.ShaderProperty(_DistortionSpeed, Tips.speedLabel);
                         });
-                        if (_DistortionModel.floatValue == 2){
+                        if (_DistortionModel.floatValue == 1){
                             MGUI.PropertyGroup(()=>{
-                                MGUI.DisplayInfo("This feature requires the \"Depth Light\" prefab found in: Assets/Mochie/Unity/Prefabs");
-                                me.ShaderProperty(_DistortionRadius, radiusLabel);
-                                me.ShaderProperty(_DistortionFade, fadeLabel);
-                                me.ShaderProperty(_DistortionP2O, p2oLabel);
+                                me.ShaderProperty(_DistortionRadius, Tips.radiusLabel);
+                                me.ShaderProperty(_DistortionFade, Tips.fadeLabel);
+                                me.ShaderProperty(_DistortionP2O, Tips.playerToObjectLabel);
                             });
                         }
                         MGUI.ToggleGroupEnd();
@@ -684,54 +761,52 @@ namespace Mochie {
                 Foldouts.EndFoldout();
 
                 // Blur
-                if (Foldouts.DoFoldout(foldouts, mat, me, _BlurModel, "Blur", Foldouts.Style.StandardToggle)) {
+                if (Foldouts.DoFoldout(foldouts, mat, me, _BlurToggle, "Blur", Foldouts.Style.StandardToggle)) {
                     MGUI.PropertyGroupParent(()=>{
-                        MGUI.ToggleGroup(_BlurModel.floatValue == 0);
-                        if (_BlurModel.floatValue == 1){
-                            me.ShaderProperty(_PixelBlurSamples, "Sample Count");
-                            if (_PixelBlurSamples.floatValue > 43){
-                                MGUI.Space6();
-                                MGUI.DisplayWarning("High sample counts can be very laggy! If your strength value is low please consider staying at or below 43 samples.");
-                            }
-                        }
+                        MGUI.ToggleGroup(_BlurToggle.floatValue == 0);
+                        MGUI.PropertyGroup(()=>{
+                            me.ShaderProperty(_BlurModel, Tips.modeLabel);
+                            if (_BlurModel.floatValue == 0)
+                                me.ShaderProperty(_PixelBlurSamples, Tips.samplesLabel);
+                        });
                         DoFalloffSettings(me, _BlurUseGlobal, _BlurFalloffMode, _BlurMinRange, _BlurMaxRange, _BlurBoxSize, _BlurBoxOffset, _BlurBlendDistance);
                         MGUI.PropertyGroup(()=>{
-                            me.ShaderProperty(_BlurOpacity, "Opacity");
-                            me.ShaderProperty(_BlurStr, strengthLabel);
-                            if (_BlurModel.floatValue == 3){
-                                me.ShaderProperty(_BlurSamples, "Sample Count");
-                                me.ShaderProperty(_BlurRadius, radiusLabel);
+                            me.ShaderProperty(_BlurOpacity, Tips.opacityLabel);
+                            me.ShaderProperty(_BlurStr, Tips.strengthLabel);
+                            if (_BlurModel.floatValue == 2){
+                                me.ShaderProperty(_BlurSamples, Tips.radialSamplesLabel);
+                                me.ShaderProperty(_BlurRadius, Tips.radiusLabel);
                             }
-                            me.ShaderProperty(_PixelationStr, "Pixelation");
-                            me.ShaderProperty(_RippleGridStr, "Ripple Grid");
-                            if (_BlurModel.floatValue == 3){
-                                me.ShaderProperty(_DoF, "Depth of Field");
+                            me.ShaderProperty(_PixelationStr, Tips.pixelationLabel);
+                            me.ShaderProperty(_RippleGridStr, Tips.rippleGridLabel);
+                            if (_BlurModel.floatValue == 2){
+                                me.ShaderProperty(_DoF, Tips.depthOfFieldLabel);
                                 if (_DoF.floatValue == 1){
                                     MGUI.PropertyGroup(()=>{
-                                        MGUI.DisplayInfo("This feature requires the \"Depth Light\" prefab found in: Assets/Mochie/Unity/Prefabs");
-                                        me.ShaderProperty(_DoFRadius, radiusLabel);
-                                        me.ShaderProperty(_DoFFade, fadeLabel);
-                                        me.ShaderProperty(_DoFP2O, p2oLabel);
+                                        me.ShaderProperty(_DoFRadius, Tips.radiusLabel);
+                                        me.ShaderProperty(_DoFFade, Tips.fadeLabel);
+                                        me.ShaderProperty(_DoFP2O, Tips.playerToObjectLabel);
                                     });
                                 }
                             }
                         });
-                        MGUI.PropertyGroup(_BlurModel.floatValue != 3, ()=>{
-                            if (_BlurModel.floatValue != 3){
-                                me.ShaderProperty(_DoF, "Depth of Field");
+                        MGUI.PropertyGroup(_BlurModel.floatValue != 2, ()=>{
+                            if (_BlurModel.floatValue != 2){
+                                me.ShaderProperty(_DoF, Tips.depthOfFieldLabel);
                                 if (_DoF.floatValue == 1){
                                     MGUI.PropertyGroup(()=>{
-                                        MGUI.DisplayInfo("This feature requires the \"Depth Light\" prefab found in: Assets/Mochie/Unity/Prefabs");
-                                        me.ShaderProperty(_DoFRadius, radiusLabel);
-                                        me.ShaderProperty(_DoFFade, fadeLabel);
-                                        me.ShaderProperty(_DoFP2O, p2oLabel);
+                                        me.ShaderProperty(_DoFRadius, Tips.radiusLabel);
+                                        me.ShaderProperty(_DoFFade, Tips.fadeLabel);
+                                        me.ShaderProperty(_DoFP2O, Tips.playerToObjectLabel);
+                                        if (_BlurModel.floatValue == 0)
+                                            me.ShaderProperty(_BlurDepthAware, Tips.depthAwareLabel);
                                     });
                                 }
-                                me.ShaderProperty(_BlurY, "Y Axis Only");
-                                me.ShaderProperty(_RGBSplit, "Chrom. Abberation");
+                                me.ShaderProperty(_BlurY, Tips.yAxisOnlyLabel);
+                                me.ShaderProperty(_RGBSplit, Tips.chromaticAberrationLabel);
                             }
-                            if (_BlurModel.floatValue == 1)
-                                me.ShaderProperty(_CrushBlur, "Crush");
+                            if (_BlurModel.floatValue == 0)
+                                me.ShaderProperty(_CrushBlur, Tips.crushLabel);
                         });
                         MGUI.ToggleGroupEnd();
                     });
@@ -742,16 +817,17 @@ namespace Mochie {
                 if (Foldouts.DoFoldout(foldouts, mat, me, _NoiseMode, "Noise", Foldouts.Style.StandardToggle)) {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.ToggleGroup(_NoiseMode.floatValue == 0);
-                        me.ShaderProperty(_NoiseStrength, "Opacity");
-                        MGUI.Space6();
+                        MGUI.PropertyGroup(()=>{
+                            me.ShaderProperty(_NoiseStrength, Tips.opacityLabel);
+                        });
                         DoFalloffSettings(me, _NoiseUseGlobal, _NoiseFalloffMode, _NoiseMinRange, _NoiseMaxRange, _NoiseBoxSize, _NoiseBoxOffset, _NoiseBlendDistance);
                         MGUI.PropertyGroup(()=>{
-                            me.ShaderProperty(_Noise, "Noise (Grayscale)");
-                            MGUI.Vector3FieldRGB(_NoiseRGB, "Noise (RGB)");
-                            me.ShaderProperty(_ScanLine, "Scan Lines");
+                            me.ShaderProperty(_Noise, Tips.noiseGrayscaleLabel);
+                            MGUI.Vector3FieldRGB(_NoiseRGB, Tips.noiseRGBLabel);
+                            me.ShaderProperty(_ScanLine, Tips.scanLinesLabel);
                             MGUI.PropertyGroup(()=>{
-                                me.ShaderProperty(_ScanLineThick, "Bar Thickness");
-                                me.ShaderProperty(_ScanLineSpeed, "Scroll Speed");
+                                me.ShaderProperty(_ScanLineThick, Tips.barThicknessLabel);
+                                me.ShaderProperty(_ScanLineSpeed, Tips.scrollSpeedLabel);
                             });
                         });
                         MGUI.ToggleGroupEnd();
@@ -759,18 +835,21 @@ namespace Mochie {
                 }
                 Foldouts.EndFoldout();
 
-                if (isSFXX){
-                    if (Foldouts.DoFoldout(foldouts, mat, me, _Zoom, "Zoom", Foldouts.Style.StandardToggle)) {
+                if (isScreenFXPro){
+                    if (Foldouts.DoFoldout(foldouts, mat, me, _ZoomToggle, "Zoom", Foldouts.Style.StandardToggle)) {
                         MGUI.PropertyGroupParent(()=>{
-                            MGUI.ToggleGroup(_Zoom.floatValue == 0);
+                            MGUI.ToggleGroup(_ZoomToggle.floatValue == 0);
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_Zoom, Tips.modeLabel);
+                            });
                             DoFalloffSettings(me, _ZoomUseGlobal, _ZoomFalloffMode, _ZoomMinRange, _ZoomMaxRange, _ZoomBoxSize, _ZoomBoxOffset, _ZoomBlendDistance);
                             MGUI.PropertyGroup(()=>{
-                                if (_Zoom.floatValue == 2){
-                                    me.ShaderProperty(_ZoomStrR, "Red");
-                                    me.ShaderProperty(_ZoomStrG, "Green");
-                                    me.ShaderProperty(_ZoomStrB, "Blue");
+                                if (_Zoom.floatValue == 1){
+                                    me.ShaderProperty(_ZoomStrR, Tips.redLabel);
+                                    me.ShaderProperty(_ZoomStrG, Tips.greenLabel);
+                                    me.ShaderProperty(_ZoomStrB, Tips.blueLabel);
                                 }
-                                else me.ShaderProperty(_ZoomStr, strengthLabel);
+                                else me.ShaderProperty(_ZoomStr, Tips.strengthLabel);
                             });
                             MGUI.ToggleGroupEnd();
                         });
@@ -778,33 +857,36 @@ namespace Mochie {
                     Foldouts.EndFoldout();
                     
                     // Screenspace Texture Overlay
-                    if (Foldouts.DoFoldout(foldouts, mat, me, _SST, "Image Overlay", Foldouts.Style.StandardToggle)) {
+                    if (Foldouts.DoFoldout(foldouts, mat, me, _SSTToggle, "Image Overlay", Foldouts.Style.StandardToggle)) {
                         MGUI.PropertyGroupParent(()=>{
-                            MGUI.ToggleGroup(_SST.floatValue == 0);
+                            MGUI.ToggleGroup(_SSTToggle.floatValue == 0);
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_SST, Tips.modeLabel);
+                            });
                             DoFalloffSettings(me, _SSTUseGlobal, _SSTFalloffMode, _SSTMinRange, _SSTMaxRange, _SSTBoxSize, _SSTBoxOffset, _SSTBlendDistance);
                             MGUI.PropertyGroup(()=>{
-                                if (_SST.floatValue != 3){
-                                    me.TexturePropertySingleLine(screenTexLabel, _ScreenTex, _SSTColor, _SSTBlend);
+                                if (_SST.floatValue != 2){
+                                    me.TexturePropertySingleLine(Tips.textureLabel, _ScreenTex, _SSTColor, _SSTBlend);
                                 }
                                 else {
-                                    me.TexturePropertySingleLine(normalMapLabel, _ScreenTex);
-                                    me.ShaderProperty(_SSTAnimatedDist, "Strength");
+                                    me.TexturePropertySingleLine(Tips.normalMapLabel, _ScreenTex);
+                                    me.ShaderProperty(_SSTAnimatedDist, Tips.strengthLabel);
                                 }
-                                if (_SST.floatValue > 1){
-                                    me.ShaderProperty(_SSTColumnsX, "Columns (X)");
-                                    me.ShaderProperty(_SSTRowsY, "Rows (Y)");
-                                    MGUI.CustomToggleSlider("Frame", _ManualScrub, _ScrubPos, 0f, (_SSTColumnsX.floatValue*_SSTRowsY.floatValue)-1);
+                                if (_SST.floatValue > 0){
+                                    me.ShaderProperty(_SSTColumnsX, Tips.columnsXLabel);
+                                    me.ShaderProperty(_SSTRowsY, Tips.rowsYLabel);
+                                    MGUI.CustomToggleSlider(Tips.frameLabel, _ManualScrub, _ScrubPos, 0f, (_SSTColumnsX.floatValue*_SSTRowsY.floatValue)-1);
                                     MGUI.ToggleGroup(_ManualScrub.floatValue == 1);
-                                    me.ShaderProperty(_SSTAnimationSpeed, "FPS");
+                                    me.ShaderProperty(_SSTAnimationSpeed, Tips.fpsLabel);
                                     MGUI.ToggleGroupEnd();
                                 }
                             });
                             MGUI.PropertyGroup(()=>{
-                                me.ShaderProperty(_SSTScale, "Scale");
-                                me.ShaderProperty(_SSTWidth, "Width");
-                                me.ShaderProperty(_SSTHeight, "Height");
-                                me.ShaderProperty(_SSTLR, "Left / Right");
-                                me.ShaderProperty(_SSTUD, "Down / Up");
+                                me.ShaderProperty(_SSTScale, Tips.scaleLabel);
+                                me.ShaderProperty(_SSTWidth, Tips.widthLabel);
+                                me.ShaderProperty(_SSTHeight, Tips.heightLabel);
+                                me.ShaderProperty(_SSTLR, Tips.leftRightLabel);
+                                me.ShaderProperty(_SSTUD, Tips.downUpLabel);
                             });
                             MGUI.ToggleGroupEnd();
                         });
@@ -812,35 +894,37 @@ namespace Mochie {
                     Foldouts.EndFoldout();
 
                     // Triplanar Mapping
-                    if (Foldouts.DoFoldout(foldouts, mat, me, _Triplanar, "Triplanar", Foldouts.Style.StandardToggle)) {
+                    if (Foldouts.DoFoldout(foldouts, mat, me, _TriplanarToggle, "Triplanar", Foldouts.Style.StandardToggle)) {
                         MGUI.PropertyGroupParent(()=>{
-                            MGUI.ToggleGroup(_Triplanar.floatValue == 0);
+                            MGUI.ToggleGroup(_TriplanarToggle.floatValue == 0);
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_Triplanar, Tips.modeLabel);
+                            });
                             DoFalloffSettings(me, _TPUseGlobal, _TPFalloffMode, _TPMinRange, _TPMaxRange, _TPBoxSize, _TPBoxOffset, _TPBlendDistance);
                             MGUI.PropertyGroup(()=>{
-                                MGUI.DisplayInfo("This feature requires the \"Depth Light\" prefab found in: Assets/Mochie/Unity/Prefabs");
-                                me.TexturePropertySingleLine(tpTexLabel, _TPTexture, _TPColor);
+                                me.TexturePropertySingleLine(Tips.textureLabel, _TPTexture, _TPColor);
                                 if (_TPTexture.textureValue){
                                     MGUI.TextureSO(me, _TPTexture);
                                     MGUI.SpaceN2();
-                                    MGUI.Vector3Field(_TPScroll, "Scroll Speed", false);
+                                    MGUI.Vector3Field(_TPScroll, Tips.scrollSpeedLabel, false);
                                     MGUI.Space4();
                                 }
-                                me.TexturePropertySingleLine(tpNoiseTexLabel, _TPNoiseTex);
+                                me.TexturePropertySingleLine(Tips.noiseTextureLabel, _TPNoiseTex);
                                 if (_TPNoiseTex.textureValue){          
                                     MGUI.TextureSO(me, _TPNoiseTex);
                                     MGUI.SpaceN2();
-                                    MGUI.Vector3Field(_TPNoiseScroll, "Scroll Speed", false);
+                                    MGUI.Vector3Field(_TPNoiseScroll, Tips.scrollSpeedLabel, false);
                                 }
                             });
                             MGUI.PropertyGroup(()=>{
-                                me.ShaderProperty(_TPRadius, radiusLabel);
-                                if (_Triplanar.floatValue == 2){
-                                    me.ShaderProperty(_TPScanFade, fadeLabel);
-                                    me.ShaderProperty(_TPThickness, "Thickness");
-                                    me.ShaderProperty(_TPNoise, "Noise");
+                                me.ShaderProperty(_TPRadius, Tips.radiusLabel);
+                                if (_Triplanar.floatValue == 1){
+                                    me.ShaderProperty(_TPScanFade, Tips.fadeLabel);
+                                    me.ShaderProperty(_TPThickness, Tips.thicknessLabel);
+                                    me.ShaderProperty(_TPNoise, Tips.noiseLabel);
                                 }
-                                else me.ShaderProperty(_TPFade, fadeLabel);
-                                me.ShaderProperty(_TPP2O, p2oLabel);
+                                else me.ShaderProperty(_TPFade, Tips.fadeLabel);
+                                me.ShaderProperty(_TPP2O, Tips.playerToObjectLabel);
                             });
                             MGUI.ToggleGroupEnd();
                         });
@@ -848,58 +932,60 @@ namespace Mochie {
                     Foldouts.EndFoldout();
 
                     // Outline
-                    if (Foldouts.DoFoldout(foldouts, mat, me, _OutlineType, "Outline", Foldouts.Style.StandardToggle)) {
+                    if (Foldouts.DoFoldout(foldouts, mat, me, _OutlineToggle, "Outline", Foldouts.Style.StandardToggle)) {
                         MGUI.PropertyGroupParent(()=>{
-                            MGUI.ToggleGroup(_OutlineType.floatValue == 0);
-                                me.ShaderProperty(_OutlineCubeToggle, "Color Source");
+                            MGUI.ToggleGroup(_OutlineToggle.floatValue == 0);
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_OutlineType, Tips.modeLabel);
+                                me.ShaderProperty(_OutlineCubeToggle, Tips.colorSourceLabel);
+                            });
                                 DoFalloffSettings(me, _OLUseGlobal, _OLFalloffMode, _OLMinRange, _OLMaxRange, _OLBoxSize, _OLBoxOffset, _OLBlendDistance);
-                                MGUI.DisplayInfo("This feature requires a \"Depth Light\" prefab be present in the scene.\n(Found in: Assets/Mochie/Unity/Prefabs)");
-                                if (_OutlineType.floatValue == 1){
+                                if (_OutlineType.floatValue == 0){
                                     MGUI.PropertyGroup(()=>{
-                                        me.ShaderProperty(_OutlineAltEnable, "Enable Mix Tint");
-                                        me.ShaderProperty(_SobelClearInner, "Remove Inner Shading");
+                                        me.ShaderProperty(_OutlineAltEnable, Tips.enableMixTintLabel);
+                                        me.ShaderProperty(_SobelClearInner, Tips.removeInnerShadingLabel);
                                     });
                                 }
                                 MGUI.PropertyGroup(()=>{
-                                if (_OutlineType.floatValue == 2)
-                                    me.ShaderProperty(_AuraSampleCount, "Sample Count");
-                                me.ShaderProperty(_OutlineHueShiftAuto, "Auto Hue Shift");
+                                if (_OutlineType.floatValue == 1)
+                                    me.ShaderProperty(_AuraSampleCount, Tips.samplesLabel);
+                                me.ShaderProperty(_OutlineHueShiftAuto, Tips.autoHueShiftLabel);
                                 if (_OutlineHueShiftAuto.floatValue == 1){
-                                    me.ShaderProperty(_OutlineHueShiftSpeed, "Shift Speed");
+                                    me.ShaderProperty(_OutlineHueShiftSpeed, Tips.shiftSpeedLabel);
                                 }
                                 else {
-                                    me.ShaderProperty(_OutlineHueShift, "Hue");
+                                    me.ShaderProperty(_OutlineHueShift, Tips.hueLabel);
                                 }
                                 if (_OutlineCubeToggle.floatValue == 0){
-                                    me.TexturePropertySingleLine(new GUIContent("Base Line Tint"), _OutlineTex, _OutlineCol);
+                                    me.TexturePropertySingleLine(Tips.baseLineTintLabel, _OutlineTex, _OutlineCol);
                                     if (_OutlineTex.textureValue)
-                                        MGUI.Vector2Field(_OutlineTexCoord, "Coordinates");
+                                        MGUI.Vector2Field(_OutlineTexCoord, Tips.coordinatesLabel);
                                 }
                                 else {
-                                    me.TexturePropertySingleLine(new GUIContent("Base Cubemap"), _OutlineCube, _OutlineCol);
+                                    me.TexturePropertySingleLine(Tips.baseCubemapLabel, _OutlineCube, _OutlineCol);
                                     if (_OutlineCube.textureValue){
                                         MGUI.PropertyGroup(()=>{
                                             MGUI.SpaceN2();
-                                            MGUI.Vector3Field(_CubeRotate, _AutoRotate.floatValue == 1 ? "Speed" : "Rotation", false);
-                                            me.ShaderProperty(_AutoRotate, "Auto Rotate");
+                                            MGUI.Vector3Field(_CubeRotate, _AutoRotate.floatValue == 1 ? Tips.speedLabel : Tips.rotationLabel, false);
+                                            me.ShaderProperty(_AutoRotate, Tips.autoRotateLabel);
                                             MGUI.SpaceN2();
                                         });
                                         MGUI.Space6();
                                     }
                                 }
-                                if (_OutlineType.floatValue == 1 && _OutlineAltEnable.floatValue == 1){
+                                if (_OutlineType.floatValue == 0 && _OutlineAltEnable.floatValue == 1){
                                     if (_OutlineCubeToggle.floatValue == 0){
-                                        me.TexturePropertySingleLine(new GUIContent("Mix Line Tint"), _OutlineTexAlt, _OutlineColAlt);
+                                        me.TexturePropertySingleLine(Tips.mixLineTintLabel, _OutlineTexAlt, _OutlineColAlt);
                                         if (_OutlineTexAlt.textureValue)
-                                            MGUI.Vector2Field(_OutlineTexCoordAlt, "Coordinates");
+                                            MGUI.Vector2Field(_OutlineTexCoordAlt, Tips.coordinatesLabel);
                                     }
                                     else {
-                                        me.TexturePropertySingleLine(new GUIContent("Mix Cubemap"), _OutlineCubeAlt, _OutlineColAlt);
+                                        me.TexturePropertySingleLine(Tips.mixCubemapLabel, _OutlineCubeAlt, _OutlineColAlt);
                                         if (_OutlineCubeAlt.textureValue){
                                             MGUI.PropertyGroup(()=>{
                                                 MGUI.SpaceN2();
-                                                MGUI.Vector3Field(_CubeRotateAlt, _AutoRotateAlt.floatValue == 1 ? "Speed" : "Rotation", false);
-                                                me.ShaderProperty(_AutoRotateAlt, "Auto Rotate");
+                                                MGUI.Vector3Field(_CubeRotateAlt, _AutoRotateAlt.floatValue == 1 ? Tips.speedLabel : Tips.rotationLabel, false);
+                                                me.ShaderProperty(_AutoRotateAlt, Tips.autoRotateLabel);
                                                 MGUI.SpaceN2();
                                             });
                                             MGUI.Space6();
@@ -907,30 +993,30 @@ namespace Mochie {
                                     }
                                 }
                                 if (_OutlineCubeToggle.floatValue == 0){
-                                    me.ShaderProperty(_BackgroundCol, "Background Tint");
+                                    me.ShaderProperty(_BackgroundCol, Tips.backgroundTintLabel);
                                 }
                                 else {
-                                    me.TexturePropertySingleLine(new GUIContent("Background Cubemap"), _OutlineBackgroundCube, _BackgroundCol);
+                                    me.TexturePropertySingleLine(Tips.backgroundCubemapLabel, _OutlineBackgroundCube, _BackgroundCol);
                                     if (_OutlineBackgroundCube.textureValue){
                                         MGUI.PropertyGroup(()=>{
                                             MGUI.SpaceN2();
-                                            MGUI.Vector3Field(_CubeRotateBG, _AutoRotateBG.floatValue == 1 ? "Speed" : "Rotation", false);
-                                            me.ShaderProperty(_AutoRotateBG, "Auto Rotate");
+                                            MGUI.Vector3Field(_CubeRotateBG, _AutoRotateBG.floatValue == 1 ? Tips.speedLabel : Tips.rotationLabel, false);
+                                            me.ShaderProperty(_AutoRotateBG, Tips.autoRotateLabel);
                                             MGUI.SpaceN2();
                                         });
                                         MGUI.Space6();
                                     }
                                 }
-                                if (_OutlineType.floatValue == 1){
-                                    me.ShaderProperty(_OutlineThiccS, "Thickness");
-                                    me.ShaderProperty(_OutlineThresh, "Base Strength");
+                                if (_OutlineType.floatValue == 0){
+                                    me.ShaderProperty(_OutlineThiccS, Tips.thicknessLabel);
+                                    me.ShaderProperty(_OutlineThresh, Tips.baseStrengthLabel);
                                     if (_OutlineAltEnable.floatValue == 1){
-                                        me.ShaderProperty(_OutlineThreshAlt, "Mix Strength");
+                                        me.ShaderProperty(_OutlineThreshAlt, Tips.mixStrengthLabel);
                                     }
                                 }
-                                else if (_OutlineType.floatValue == 2){
-                                    me.ShaderProperty(_AuraStr, "Thickness");
-                                    me.ShaderProperty(_AuraFade, "Fade");
+                                else if (_OutlineType.floatValue == 1){
+                                    me.ShaderProperty(_AuraStr, Tips.thicknessLabel);
+                                    me.ShaderProperty(_AuraFade, Tips.fadeLabel);
                                 }
                             });
                             MGUI.ToggleGroupEnd();
@@ -944,17 +1030,16 @@ namespace Mochie {
                             MGUI.ToggleGroup(_Fog.floatValue == 0);
                             DoFalloffSettings(me, _FogUseGlobal, _FogFalloffMode, _FogMinRange, _FogMaxRange, _FogBoxSize, _FogBoxOffset, _FogBlendDistance);
                             MGUI.PropertyGroup(()=>{
-                                MGUI.DisplayInfo("This feature requires the \"Depth Light\" prefab found in: Assets/Mochie/Unity/Prefabs");
-                                me.ShaderProperty(_FogColor, colorLabel);
-                                me.ShaderProperty(_FogRadius, radiusLabel);
-                                me.ShaderProperty(_FogFade, fadeLabel);
-                                me.ShaderProperty(_FogP2O, p2oLabel);
-                                me.ShaderProperty(_FogSafeZone, "Safe Zone");
+                                me.ShaderProperty(_FogColor, Tips.colorLabel);
+                                me.ShaderProperty(_FogRadius, Tips.radiusLabel);
+                                me.ShaderProperty(_FogFade, Tips.fadeLabel);
+                                me.ShaderProperty(_FogP2O, Tips.playerToObjectLabel);
+                                me.ShaderProperty(_FogSafeZone, Tips.safeZoneLabel);
                                 if (_FogSafeZone.floatValue == 1){
                                     MGUI.PropertyGroup(()=>{	
-                                        me.ShaderProperty(_FogSafeRadius, "Vision Radius");
-                                        me.ShaderProperty(_FogSafeMaxRange, "Outer Perimeter");
-                                        me.ShaderProperty(_FogSafeOpacity, "Opacity");
+                                        me.ShaderProperty(_FogSafeRadius, Tips.visionRadiusLabel);
+                                        me.ShaderProperty(_FogSafeMaxRange, Tips.outerPerimeterLabel);
+                                        me.ShaderProperty(_FogSafeOpacity, Tips.opacityLabel);
                                     });
                                 }
                                 // me.ShaderProperty(_HeightFalloff, "Height Falloff");
@@ -977,8 +1062,8 @@ namespace Mochie {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_Letterbox.floatValue == 0);
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_UseZoomFalloff, "Use Zoom Falloff");
-                                    me.ShaderProperty(_LetterboxStr, "Bar Width");
+                                    me.ShaderProperty(_UseZoomFalloff, Tips.useZoomFalloffLabel);
+                                    me.ShaderProperty(_LetterboxStr, Tips.barWidthLabel);
                                 });
                                 MGUI.ToggleGroupEnd();
                             });
@@ -989,10 +1074,10 @@ namespace Mochie {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_Pulse.floatValue == 0);
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_WaveForm, "Waveform");
+                                    me.ShaderProperty(_WaveForm, Tips.waveformLabel);
                                     MGUI.ToggleGroup(_WaveForm.floatValue == 0);
-                                    me.ShaderProperty(_PulseColor, "Include Filtering");
-                                    me.ShaderProperty(_PulseSpeed, speedLabel);
+                                    me.ShaderProperty(_PulseColor, Tips.includeFilteringLabel);
+                                    me.ShaderProperty(_PulseSpeed, Tips.speedLabel);
                                     MGUI.ToggleGroupEnd();
                                 });
                                 MGUI.ToggleGroupEnd();
@@ -1004,10 +1089,10 @@ namespace Mochie {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_Shift.floatValue == 0);
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_InvertX, "Invert X");
-                                    me.ShaderProperty(_InvertY, "Invert Y");
-                                    me.ShaderProperty(_ShiftX, "Shift X");
-                                    me.ShaderProperty(_ShiftY, "Shift Y");
+                                    me.ShaderProperty(_InvertX, Tips.invertXLabel);
+                                    me.ShaderProperty(_InvertY, Tips.invertYLabel);
+                                    me.ShaderProperty(_ShiftX, Tips.shiftXLabel);
+                                    me.ShaderProperty(_ShiftY, Tips.shiftYLabel);
                                 });
                                 MGUI.ToggleGroupEnd();
                             });
@@ -1018,8 +1103,8 @@ namespace Mochie {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_RoundingToggle.floatValue == 0);
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_RoundingOpacity, "Opacity");
-                                    me.ShaderProperty(_Rounding, "Precision");
+                                    me.ShaderProperty(_RoundingOpacity, Tips.opacityLabel);
+                                    me.ShaderProperty(_Rounding, Tips.precisionLabel);
                                 });
                                 MGUI.ToggleGroupEnd();
                             });
@@ -1030,8 +1115,8 @@ namespace Mochie {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_NMFToggle.floatValue == 0);
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_NMFOpacity, "Opacity");
-                                    me.ShaderProperty(_NormalMapFilter, "Strength");
+                                    me.ShaderProperty(_NMFOpacity, Tips.opacityLabel);
+                                    me.ShaderProperty(_NormalMapFilter, Tips.strengthLabel);
                                 });
                                 MGUI.ToggleGroupEnd();
                             });
@@ -1042,13 +1127,11 @@ namespace Mochie {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_DepthBufferToggle.floatValue == 0);
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_DBOpacity, "Opacity");
-                                    me.ShaderProperty(_DBColor, "Tint");
+                                    me.ShaderProperty(_DBOpacity, Tips.opacityLabel);
+                                    me.ShaderProperty(_DBColor, Tips.tintLabel);
                                 });
                                 MGUI.ToggleGroupEnd();
                             });
-                            MGUI.SpaceN4();
-                            MGUI.DisplayInfo("This feature requires the \"Depth Light\" prefab found in: Assets/Mochie/Unity/Prefabs");
                         }
                         Foldouts.EndFoldout();
 
@@ -1056,9 +1139,9 @@ namespace Mochie {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_SobelFilterToggle.floatValue == 0);
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_SobelFilterColor, "Line Color");
-                                    me.ShaderProperty(_SobelFilterBackgroundColor, "Background Color");
-                                    me.ShaderProperty(_SobelFilterOpacity, "Opacity");
+                                    me.ShaderProperty(_SobelFilterColor, Tips.lineColorLabel);
+                                    me.ShaderProperty(_SobelFilterBackgroundColor, Tips.backgroundColorLabel);
+                                    me.ShaderProperty(_SobelFilterOpacity, Tips.opacityLabel);
                                 });
                                 MGUI.ToggleGroupEnd();
                             });
@@ -1074,16 +1157,18 @@ namespace Mochie {
                     MGUI.ToggleGroup(_AudioLinkToggle.floatValue == 0);
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
-                            me.ShaderProperty(_AudioLinkStrength, "Strength");
-                            MGUI.SliderMinMax(_AudioLinkMin, _AudioLinkMax, 0f, 2f, "Remap", 1);
+                            me.ShaderProperty(_AudioLinkStrength, Tips.strengthLabel);
+                            MGUI.SliderMinMax(_AudioLinkMin, _AudioLinkMax, 0f, 2f, Tips.remapLabel, 1);
                         });
                     });
 
                     if (Foldouts.DoFoldout(foldouts, mat, "Filtering ", Foldouts.Style.Thin)){
                         MGUI.PropertyGroupParent(()=>{
-                            me.ShaderProperty(_AudioLinkFilteringBand, "Band");
-                            me.ShaderProperty(_AudioLinkFilteringStrength, "Strength");
-                            MGUI.SliderMinMax(_AudioLinkFilteringMin, _AudioLinkFilteringMax, 0f, 2f, "Remap", 1);
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_AudioLinkFilteringBand, Tips.bandLabel);
+                                me.ShaderProperty(_AudioLinkFilteringStrength, Tips.strengthLabel);
+                                MGUI.SliderMinMax(_AudioLinkFilteringMin, _AudioLinkFilteringMax, 0f, 2f, Tips.remapLabel, 1);
+                            });
                         });
                     }
                     Foldouts.EndFoldout();
@@ -1091,9 +1176,9 @@ namespace Mochie {
                     if (Foldouts.DoFoldout(foldouts, mat, "Shake ", Foldouts.Style.Thin)){
                         MGUI.PropertyGroupParent(()=>{
                             MGUI.PropertyGroup(()=>{
-                                me.ShaderProperty(_AudioLinkShakeBand, "Band");
-                                me.ShaderProperty(_AudioLinkShakeStrength, "Strength");
-                                MGUI.SliderMinMax(_AudioLinkShakeMin, _AudioLinkShakeMax, 0f, 2f, "Remap", 1);
+                                me.ShaderProperty(_AudioLinkShakeBand, Tips.bandLabel);
+                                me.ShaderProperty(_AudioLinkShakeStrength, Tips.strengthLabel);
+                                MGUI.SliderMinMax(_AudioLinkShakeMin, _AudioLinkShakeMax, 0f, 2f, Tips.remapLabel, 1);
                             });
                         });
                     }
@@ -1102,9 +1187,9 @@ namespace Mochie {
                     if (Foldouts.DoFoldout(foldouts, mat, "Distortion ", Foldouts.Style.Thin)){
                         MGUI.PropertyGroupParent(()=>{
                             MGUI.PropertyGroup(()=>{
-                                me.ShaderProperty(_AudioLinkDistortionBand, "Band");
-                                me.ShaderProperty(_AudioLinkDistortionStrength, "Strength");
-                                MGUI.SliderMinMax(_AudioLinkDistortionMin, _AudioLinkDistortionMax, 0f, 2f, "Remap", 1);
+                                me.ShaderProperty(_AudioLinkDistortionBand, Tips.bandLabel);
+                                me.ShaderProperty(_AudioLinkDistortionStrength, Tips.strengthLabel);
+                                MGUI.SliderMinMax(_AudioLinkDistortionMin, _AudioLinkDistortionMax, 0f, 2f, Tips.remapLabel, 1);
                             });
                         });
                     }
@@ -1113,9 +1198,9 @@ namespace Mochie {
                     if (Foldouts.DoFoldout(foldouts, mat, "Blur ", Foldouts.Style.Thin)){
                         MGUI.PropertyGroupParent(()=>{
                             MGUI.PropertyGroup(()=>{
-                                me.ShaderProperty(_AudioLinkBlurBand, "Band");
-                                me.ShaderProperty(_AudioLinkBlurStrength, "Strength");
-                                MGUI.SliderMinMax(_AudioLinkBlurMin, _AudioLinkBlurMax, 0f, 2f, "Remap", 1);
+                                me.ShaderProperty(_AudioLinkBlurBand, Tips.bandLabel);
+                                me.ShaderProperty(_AudioLinkBlurStrength, Tips.strengthLabel);
+                                MGUI.SliderMinMax(_AudioLinkBlurMin, _AudioLinkBlurMax, 0f, 2f, Tips.remapLabel, 1);
                             });
                         });
                     }
@@ -1124,21 +1209,21 @@ namespace Mochie {
                     if (Foldouts.DoFoldout(foldouts, mat, "Noise ", Foldouts.Style.Thin)){
                         MGUI.PropertyGroupParent(()=>{
                             MGUI.PropertyGroup(()=>{
-                                me.ShaderProperty(_AudioLinkNoiseBand, "Band");
-                                me.ShaderProperty(_AudioLinkNoiseStrength, "Strength");
-                                MGUI.SliderMinMax(_AudioLinkNoiseMin, _AudioLinkNoiseMax, 0f, 2f, "Remap", 1);
+                                me.ShaderProperty(_AudioLinkNoiseBand, Tips.bandLabel);
+                                me.ShaderProperty(_AudioLinkNoiseStrength, Tips.strengthLabel);
+                                MGUI.SliderMinMax(_AudioLinkNoiseMin, _AudioLinkNoiseMax, 0f, 2f, Tips.remapLabel, 1);
                             });
                         });
                     }
                     Foldouts.EndFoldout();
 
-                    if (isSFXX){
+                    if (isScreenFXPro){
                         if (Foldouts.DoFoldout(foldouts, mat, "Zoom ", Foldouts.Style.Thin)){
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_AudioLinkZoomBand, "Band");
-                                    me.ShaderProperty(_AudioLinkZoomStrength, "Strength");
-                                    MGUI.SliderMinMax(_AudioLinkZoomMin, _AudioLinkZoomMax, 0f, 2f, "Remap", 1);
+                                    me.ShaderProperty(_AudioLinkZoomBand, Tips.bandLabel);
+                                    me.ShaderProperty(_AudioLinkZoomStrength, Tips.strengthLabel);
+                                    MGUI.SliderMinMax(_AudioLinkZoomMin, _AudioLinkZoomMax, 0f, 2f, Tips.remapLabel, 1);
                                 });
                             });
                         }
@@ -1147,9 +1232,9 @@ namespace Mochie {
                         if (Foldouts.DoFoldout(foldouts, mat, "Image Overlay ", Foldouts.Style.Thin)){
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_AudioLinkSSTBand, "Band");
-                                    me.ShaderProperty(_AudioLinkSSTStrength, "Strength");
-                                    MGUI.SliderMinMax(_AudioLinkSSTMin, _AudioLinkSSTMax, 0f, 2f, "Remap", 1);
+                                    me.ShaderProperty(_AudioLinkSSTBand, Tips.bandLabel);
+                                    me.ShaderProperty(_AudioLinkSSTStrength, Tips.strengthLabel);
+                                    MGUI.SliderMinMax(_AudioLinkSSTMin, _AudioLinkSSTMax, 0f, 2f, Tips.remapLabel, 1);
                                 });
                             });
                         }
@@ -1158,10 +1243,10 @@ namespace Mochie {
                         if (Foldouts.DoFoldout(foldouts, mat, "Fog ", Foldouts.Style.Thin)){
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_AudioLinkFogBand, "Band");
-                                    me.ShaderProperty(_AudioLinkFogOpacity, "Opacity");
-                                    me.ShaderProperty(_AudioLinkFogRadius, "Radius");
-                                    MGUI.SliderMinMax(_AudioLinkFogMin, _AudioLinkFogMax, 0f, 2f, "Remap", 1);
+                                    me.ShaderProperty(_AudioLinkFogBand, Tips.bandLabel);
+                                    me.ShaderProperty(_AudioLinkFogOpacity, Tips.opacityLabel);
+                                    me.ShaderProperty(_AudioLinkFogRadius, Tips.radiusLabel);
+                                    MGUI.SliderMinMax(_AudioLinkFogMin, _AudioLinkFogMax, 0f, 2f, Tips.remapLabel, 1);
                                 });
                             });
                         }
@@ -1170,91 +1255,141 @@ namespace Mochie {
                         if (Foldouts.DoFoldout(foldouts, mat, "Triplanar ", Foldouts.Style.Thin)){
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_AudioLinkTriplanarBand, "Band");
-                                    me.ShaderProperty(_AudioLinkTriplanarOpacity, "Opacity");
-                                    me.ShaderProperty(_AudioLinkTriplanarRadius, "Radius");
-                                    MGUI.SliderMinMax(_AudioLinkTriplanarMin, _AudioLinkTriplanarMax, 0f, 2f, "Remap", 1);
+                                    me.ShaderProperty(_AudioLinkTriplanarBand, Tips.bandLabel);
+                                    me.ShaderProperty(_AudioLinkTriplanarOpacity, Tips.opacityLabel);
+                                    me.ShaderProperty(_AudioLinkTriplanarRadius, Tips.radiusLabel);
+                                    MGUI.SliderMinMax(_AudioLinkTriplanarMin, _AudioLinkTriplanarMax, 0f, 2f, Tips.remapLabel, 1);
                                 });
                             });
                         }
                         Foldouts.EndFoldout();
 
                         if (Foldouts.DoFoldout(foldouts, mat, "Outline ", Foldouts.Style.Thin)){
-                            MGUI.PropertyGroupParent(()=>{
-                                MGUI.BoldLabel("Thickness");
-                                MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_AudioLinkOutlineBand, "Band");
-                                    me.ShaderProperty(_AudioLinkOutlineStrength, "Strength");
-                                    MGUI.SliderMinMax(_AudioLinkOutlineMin, _AudioLinkOutlineMax, 0f, 2f, "Remap", 1);
+                            MGUI.Space2();
+                            if (Foldouts.DoFoldout(foldouts, mat, "Thickness", Foldouts.Style.ThinShort)) {
+                                MGUI.PropertyGroupParent(()=>{
+                                    MGUI.PropertyGroup(()=>{
+                                        me.ShaderProperty(_AudioLinkOutlineBand, Tips.bandLabel);
+                                        me.ShaderProperty(_AudioLinkOutlineStrength, Tips.strengthLabel);
+                                        MGUI.SliderMinMax(_AudioLinkOutlineMin, _AudioLinkOutlineMax, 0f, 2f, Tips.remapLabel, 1);
+                                    });
                                 });
-                                MGUI.BoldLabel("Base Line Opacity");
-                                MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_AudioLinkOutlineColBand, "Band");
-                                    me.ShaderProperty(_AudioLinkOutlineColStrength, "Strength");
-                                    MGUI.SliderMinMax(_AudioLinkOutlineColMin, _AudioLinkOutlineColMax, 0f, 2f, "Remap", 1);
+                            }
+                            Foldouts.EndFoldout();
+
+                            if (Foldouts.DoFoldout(foldouts, mat, "Base Line Opacity", Foldouts.Style.ThinShort)) {
+                                MGUI.PropertyGroupParent(()=>{
+                                    MGUI.PropertyGroup(()=>{
+                                        me.ShaderProperty(_AudioLinkOutlineColBand, Tips.bandLabel);
+                                        me.ShaderProperty(_AudioLinkOutlineColStrength, Tips.strengthLabel);
+                                        MGUI.SliderMinMax(_AudioLinkOutlineColMin, _AudioLinkOutlineColMax, 0f, 2f, Tips.remapLabel, 1);
+                                    });
                                 });
-                                MGUI.BoldLabel("Mix Line Opacity");
-                                MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_AudioLinkOutlineMixBand, "Band");
-                                    me.ShaderProperty(_AudioLinkOutlineMixStrength, "Strength");
-                                    MGUI.SliderMinMax(_AudioLinkOutlineMixMin, _AudioLinkOutlineMixMax, 0f, 2f, "Remap", 1);
+                            }
+                            Foldouts.EndFoldout();
+
+                            if (Foldouts.DoFoldout(foldouts, mat, "Mix Line Opacity", Foldouts.Style.ThinShort)) {
+                                MGUI.PropertyGroupParent(()=>{
+                                    MGUI.PropertyGroup(()=>{
+                                        me.ShaderProperty(_AudioLinkOutlineMixBand, Tips.bandLabel);
+                                        me.ShaderProperty(_AudioLinkOutlineMixStrength, Tips.strengthLabel);
+                                        MGUI.SliderMinMax(_AudioLinkOutlineMixMin, _AudioLinkOutlineMixMax, 0f, 2f, Tips.remapLabel, 1);
+                                    });
                                 });
-                            });
+                            }
+                            Foldouts.EndFoldout();
+                            MGUI.Space2();
                         }
                         Foldouts.EndFoldout();
 
                         if (Foldouts.DoFoldout(foldouts, mat, "Misc ", Foldouts.Style.Thin)){
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_AudioLinkMiscBand, "Band");
-                                    me.ShaderProperty(_AudioLinkMiscStrength, "Strength");
-                                    MGUI.SliderMinMax(_AudioLinkMiscMin, _AudioLinkMiscMax, 0f, 2f, "Remap", 1);
+                                    me.ShaderProperty(_AudioLinkMiscBand, Tips.bandLabel);
+                                    me.ShaderProperty(_AudioLinkMiscStrength, Tips.strengthLabel);
+                                    MGUI.SliderMinMax(_AudioLinkMiscMin, _AudioLinkMiscMax, 0f, 2f, Tips.remapLabel, 1);
                                 });
                             });
                         }
                         Foldouts.EndFoldout();
                     }
                     MGUI.ToggleGroupEnd();
+                    MGUI.Space6();
+                }
+                Foldouts.EndFoldout();
+
+                // Render Settings
+                if (Foldouts.DoFoldout(foldouts, mat, "Render Settings", Foldouts.Style.Standard)) {
+                    MGUI.PropertyGroupParent(()=>{
+                        MGUI.PropertyGroup(()=>{
+                            _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
+                            me.ShaderProperty(_QueueOffset, Tips.queueOffsetLabel);
+                            MGUI.SpaceN1();
+                            MGUI.DummyProperty(Tips.renderQueueLabel, mat.renderQueue.ToString());
+                        });
+                    });
                 }
                 Foldouts.EndFoldout();
             }
             MGUI.DoFooter(versionLabel, "ScreenFX-Shader");
         }
 
-        void ApplyMaterialSettings(Material mat){
-            int zoomMode = mat.GetInt("_Zoom");
-            int sstMode = mat.GetInt("_SST");
-            int letterboxMode = mat.GetInt("_Letterbox");
+        public void SyncToBuildTarget(Material mat, bool mobile){
+            SetPasses(mat, mobile);
+        }
 
-            bool isXVersion = MGUI.IsXVersion(mat);
-            bool zoomEnabled = zoomMode == 1 && isXVersion;
-            bool zoomRGBEnabled = zoomMode == 2 && isXVersion;
-            bool sstEnabled = sstMode < 3 && sstMode > 0 && isXVersion;
-            bool sstDistEnabled = sstMode == 3 && isXVersion;
-            bool letterboxEnabled = letterboxMode > 0 && isXVersion;
-            
+        public void OnAfterMaterialUpgraded(Material mat){
+            ApplyMaterialSettings(mat);
+            SetBlendMode(mat);
+            SetRenderQueue(mat);
+        }
+
+        static void SetPasses(Material mat, bool mobile){
+            bool isProVersion = MGUI.IsProVersion(mat);
+            bool zoom = isProVersion && mat.GetInt("_ZoomToggle") == 1;
+            bool overlay = isProVersion && (mat.GetInt("_SSTToggle") == 1 || mat.GetInt("_Letterbox") > 0);
+            bool overlayInMainPass = overlay && !zoom && mat.GetInt("_BlendMode") == 0;
+            mat.SetShaderPassEnabled("ForwardBase", !mobile);
+            mat.SetShaderPassEnabled("Always", (zoom || (overlay && !overlayInMainPass)) && !mobile);
+            if (isProVersion)
+                mat.SetInt("_OverlayInMainPass", overlayInMainPass ? 1 : 0);
+        }
+
+        static void ApplyMaterialSettings(Material mat){
+            bool isProVersion = MGUI.IsProVersion(mat);
+            bool zoomToggle = isProVersion && mat.GetInt("_ZoomToggle") == 1;
+            int zoomMode = isProVersion ? mat.GetInt("_Zoom") : 0;
+            bool sstToggle = isProVersion && mat.GetInt("_SSTToggle") == 1;
+            int sstMode = isProVersion ? mat.GetInt("_SST") : 0;
+
+            if (isProVersion){
+                Texture screenTex = mat.GetTexture("_ScreenTex");
+                mat.SetInt("_SSTRepeat", screenTex != null && screenTex.wrapModeU != TextureWrapMode.Clamp ? 1 : 0);
+            }
+
             MGUI.SetKeyword(mat, "_COLOR_ON", mat.GetInt("_FilterModel") > 0);
-            MGUI.SetKeyword(mat, "_SHAKE_ON", mat.GetInt("_ShakeModel") > 0);
-            MGUI.SetKeyword(mat, "_DISTORTION_ON", mat.GetInt("_DistortionModel") == 1);
-            MGUI.SetKeyword(mat, "_DISTORTION_WORLD_ON", mat.GetInt("_DistortionModel") == 2);
-            MGUI.SetKeyword(mat, "_BLUR_PIXEL_ON", mat.GetInt("_BlurModel") == 1);
-            MGUI.SetKeyword(mat, "_BLUR_DITHER_ON", mat.GetInt("_BlurModel") == 2);
-            MGUI.SetKeyword(mat, "_BLUR_RADIAL_ON", mat.GetInt("_BlurModel") == 3);
+            MGUI.SetKeyword(mat, "_SHAKE_ON", mat.GetInt("_ShakeToggle") == 1);
+            MGUI.SetKeyword(mat, "_DISTORTION_ON", mat.GetInt("_DistortionToggle") == 1 && mat.GetInt("_DistortionModel") == 0);
+            MGUI.SetKeyword(mat, "_DISTORTION_WORLD_ON", mat.GetInt("_DistortionToggle") == 1 && mat.GetInt("_DistortionModel") == 1);
+            MGUI.SetKeyword(mat, "_BLUR_PIXEL_ON", mat.GetInt("_BlurToggle") == 1 && mat.GetInt("_BlurModel") == 0);
+            MGUI.SetKeyword(mat, "_BLUR_DITHER_ON", mat.GetInt("_BlurToggle") == 1 && mat.GetInt("_BlurModel") == 1);
+            MGUI.SetKeyword(mat, "_BLUR_RADIAL_ON", mat.GetInt("_BlurToggle") == 1 && mat.GetInt("_BlurModel") == 2);
             MGUI.SetKeyword(mat, "_BLUR_Y_ON", mat.GetInt("_BlurY") == 1);
             MGUI.SetKeyword(mat, "_CHROMATIC_ABBERATION_ON", mat.GetInt("_RGBSplit") == 1);
             MGUI.SetKeyword(mat, "_DOF_ON", mat.GetInt("_DoF") == 1);
-            MGUI.SetKeyword(mat, "_ZOOM_ON", zoomMode == 1 && isXVersion);
-            MGUI.SetKeyword(mat, "_ZOOM_RGB_ON", zoomMode == 2 && isXVersion);
-            MGUI.SetKeyword(mat, "_IMAGE_OVERLAY_ON", sstMode < 3 && sstMode > 0 && isXVersion);
-            MGUI.SetKeyword(mat, "_IMAGE_OVERLAY_DISTORTION_ON", sstMode == 3 && isXVersion);
-            MGUI.SetKeyword(mat, "_FOG_ON", mat.GetInt("_Fog") == 1 && isXVersion);
-            MGUI.SetKeyword(mat, "_TRIPLANAR_ON", mat.GetInt("_Triplanar") > 0 && isXVersion);
-            MGUI.SetKeyword(mat, "_OUTLINE_ON", mat.GetInt("_OutlineType") > 0 && isXVersion);
+            MGUI.SetKeyword(mat, "_ZOOM_ON", zoomToggle && zoomMode == 0 && isProVersion);
+            MGUI.SetKeyword(mat, "_ZOOM_RGB_ON", zoomToggle && zoomMode == 1 && isProVersion);
+            MGUI.SetKeyword(mat, "_IMAGE_OVERLAY_ON", sstToggle && sstMode < 2 && isProVersion);
+            MGUI.SetKeyword(mat, "_IMAGE_OVERLAY_DISTORTION_ON", sstToggle && sstMode == 2 && isProVersion);
+            MGUI.SetKeyword(mat, "_FOG_ON", isProVersion && mat.GetInt("_Fog") == 1);
+            MGUI.SetKeyword(mat, "_TRIPLANAR_ON", isProVersion && mat.GetInt("_TriplanarToggle") == 1);
+            MGUI.SetKeyword(mat, "_OUTLINE_ON", isProVersion && mat.GetInt("_OutlineToggle") == 1);
             MGUI.SetKeyword(mat, "_NOISE_ON", mat.GetInt("_NoiseMode") == 1);
             MGUI.SetKeyword(mat, "_AUDIOLINK_ON", mat.GetInt("_AudioLinkToggle") == 1);
-            MGUI.SetKeyword(mat, "_SOBEL_FILTER_ON", mat.GetInt("_SobelFilterToggle") == 1);
+            MGUI.SetKeyword(mat, "_SOBEL_FILTER_ON", isProVersion && mat.GetInt("_SobelFilterToggle") == 1);
+            MGUI.SetTimeSourceKeywords(mat);
 
-            mat.SetShaderPassEnabled("Always", zoomEnabled || zoomRGBEnabled || sstEnabled || sstDistEnabled ||  letterboxEnabled);
+            SetPasses(mat, MGUI.IsMobileBuildTarget());
         }
 
         public static void SetBlendMode(Material mat) {
@@ -1289,6 +1424,12 @@ namespace Mochie {
                     mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.SrcColor);
                     break;
             }
+        }
+
+        static void SetRenderQueue(Material mat){
+            int queue = mat.shader.renderQueue + mat.GetInt("_QueueOffset");
+            if (mat.renderQueue != queue)
+                mat.renderQueue = queue;
         }
     }
 }

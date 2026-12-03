@@ -1,8 +1,9 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Mochie.ShaderUpgrader
 {
-    public class CopyTexturePropertyValueAction : CopyPropertyValueActionBase
+    public class CopyTexturePropertyValueAction : CopyPropertyValueActionBase, IAnimationUpgradeAction
     {
         public bool CopyTexture { get; private set; }
         public bool CopyTextureOffset { get; private set; }
@@ -33,6 +34,14 @@ namespace Mochie.ShaderUpgrader
                 Debug.LogWarning($"Couldn't find <b>Texture</b> property with name <b>{SourcePropertyName}</b> in Material {materialContext.Material?.name} when running action {GetType().Name} ({SourcePropertyName} -> {TargetPropertyName})");
                 #endif
             }
+        }
+
+        public IEnumerable<string> AnimatedProperties => new[] { SourcePropertyName + "_ST" };
+
+        public void UpgradeClip(AnimationClipContext clipContext)
+        {
+            clipContext.CopyCurves(SourcePropertyName + "_ST", TargetPropertyName + "_ST", component =>
+                CopyTextureScale && (component == ".x" || component == ".y") || CopyTextureOffset && (component == ".z" || component == ".w"));
         }
     }
 }

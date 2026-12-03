@@ -11,8 +11,7 @@ namespace Mochie {
         public Texture assignedTexture;
         public string reason;
         /// <summary>
-        /// True for shader default textures that users can't easily reassign (or features that are only switched off in the shader).
-        /// These are stripped from build copies but left alone by the in-place clean.
+        /// True for shader default textures users can't easily reassign, stripped from build copies only.
         /// </summary>
         public bool buildOnly;
 
@@ -25,39 +24,47 @@ namespace Mochie {
     }
 
     /// <summary>
-    /// Evaluates Mochie shader materials and determines which texture slots are unused.
-    ///
-    /// Rules mirror the shader code, not the inspector. Features compiled behind shader_feature keywords are only treated as
-    /// off when the material's keyword is disabled AND its property agrees, so a stale keyword or property never causes a
-    /// texture the shader still samples to be stripped. Runtime branches (plain float toggles) additionally require that the
-    /// toggle isn't animated.
+    /// Evaluates Mochie shader materials and determines which texture slots are unused. Rules mirror the shader code, not the inspector.
     /// </summary>
-    public static partial class MochieShaderStripRules {
+    public static class MochieShaderStripRules {
 
-        // Shader default textures (assigned from the shader's .meta or by the editor) that are hidden from the normal UI,
-        // plus textures for features the shader currently doesn't sample. Safe to drop from build copies only.
+        // Default textures hidden from the UI and textures the shader doesn't sample, build copies only
         static readonly HashSet<string> BuildOnlyProperties = new HashSet<string>(StringComparer.Ordinal) {
-            "_DFG", "_RainSheet", "_DropletMask", "_NoiseTexSSR", "_TANoiseTex", "_ColorGradingLUT"
+            "_DFG", "_RainSheet", "_DropletMask", "_NoiseTexSSR", "_TANoiseTex", "_PatchNoiseTex", "_ColorGradingLUT"
         };
 
         static readonly string[] AreaLitTextures = { "_LightMesh", "_LightTex0", "_LightTex1", "_LightTex2", "_LightTex3" };
 
-        // Uber masks that are only sampled when Masking Mode is Separate (see GetMasks in USFunctions.cginc)
+        // Only sampled with Separate masking
         static readonly string[] UberSeparateMasks = {
             "_ReflectionMask", "_SpecularMask", "_MatcapMask", "_MatcapBlendMask", "_ERimMask", "_RimMask", "_InterpMask",
             "_RefractionMask", "_SubsurfaceMask", "_ShadowMask", "_DiffuseMask", "_DetailMask", "_EmissMask", "_PulseMask",
             "_FilterMask", "_OutlineMask"
         };
 
-        // Uber textures that are only sampled inside #if SHADING_ENABLED blocks with no keyword of their own
+        // Only sampled inside _SHADING_ON blocks with no keyword of their own
         static readonly string[] UberShadingOnlyTextures = {
             "_SmoothnessMap", "_OcclusionMap", "_DetailOcclusionMap", "_AOTintTex", "_DetailAlbedoMap", "_DetailRoughnessMap",
             "_DetailMetallic", "_DetailMask", "_ShadowMask", "_DiffuseMask", "_RimMask", "_ShadowRamp", "_DetailShadowMap",
             "_IridescenceMask", "_IridescenceRamp", "_PackedMask0", "_PackedMask1", "_PackedMask2"
         };
 
-        static readonly string[] ScreenFXXOnlyTextures = {
+        static readonly string[] ScreenFXProOnlyTextures = {
             "_OutlineCube", "_OutlineCubeAlt", "_OutlineBackgroundCube", "_OutlineTex", "_OutlineTexAlt", "_ScreenTex", "_TPTexture", "_TPNoiseTex"
+        };
+
+        // Features Standard Mobile doesn't have, whose textures stay on materials swapped over from Standard
+        static readonly string[] StandardMobileDetailTextures = { "_DetailPackedMap", "_DetailMetallicMap", "_DetailRoughnessMap", "_DetailOcclusionMap" };
+        static readonly string[] StandardMobileRainTextures = { "_RainMask", "_RainSheet", "_DropletMask" };
+
+        // Features Water Mobile doesn't have, whose textures stay on materials it swaps in for
+        static readonly string[] WaterMobileMissingTextures = {
+            "_NoiseTexSSR", "_NormalMapCaustics0", "_NormalMapCaustics1", "_NormalMapFlipbookCaustics", "_AreaLitMask", "_LTCGI_mat", "_LTCGI_amp"
+        };
+        static readonly string[] WaterDecalTextures = { "_DecalAtlas", "_DecalNormalAtlas", "_DecalScatterMask", "_DecalRecords", "_DecalGrid" };
+        static readonly string[] WaterFFTTextures = {
+            "_FFTDisplacementMap", "_FFTSlopeMap", "_FFTDisplacementMap1", "_FFTSlopeMap1", "_FFTDisplacementMap2", "_FFTSlopeMap2",
+            "_FFTFoamTrailMap", "_FFTFoamTrailMap1", "_FFTFoamTrailMap2"
         };
 
         /// <summary>
@@ -73,11 +80,6 @@ namespace Mochie {
         /// <summary>
         /// Analyzes a Mochie material and returns all texture slots that are not in use.
         /// </summary>
-        /// <param name="mat">The material to analyze.</param>
-        /// <param name="animatedProperties">Optional set of property names animated by AnimationClips (protected from stripping).</param>
-        /// <param name="allowValueRules">Also treat features as unused when their strength is 0 or their colour is black.
-        /// Scripts (e.g. Udon) and MaterialPropertyBlocks can change those values at runtime without the stripper knowing.</param>
-        /// <returns>List of unused texture slots with their reason, one entry per property.</returns>
         public static List<UnusedTextureInfo> GetUnusedTextures(Material mat, HashSet<string> animatedProperties = null, bool allowValueRules = false) {
             if (!IsMochieMaterial(mat)) return new List<UnusedTextureInfo>();
 
@@ -96,7 +98,7 @@ namespace Mochie {
             else if (shaderName.Contains("Water") || shaderName.Contains("Underwater")) {
                 EvaluateWaterShader(c);
             }
-            else if (shaderName.Contains("Screen FX") || shaderName.Contains("SFX")) {
+            else if (shaderName.Contains("Screen FX")) {
                 EvaluateScreenFXShader(c);
             }
             else if (shaderName.Contains("Particles")) {
@@ -106,14 +108,13 @@ namespace Mochie {
                 EvaluateLEDShader(c);
             }
             else {
-                EvaluatePatronShader(c, shaderName);
+                patronRules?.Invoke(c, shaderName);
             }
 
             return c.results;
         }
 
-        // Rules for the patron-only shaders, in MochieShaderStripRules.Patron.cs (Patrons package only)
-        static partial void EvaluatePatronShader(RuleContext c, string shaderName);
+        internal static Action<RuleContext, string> patronRules;
 
         #region Standard Shader Rules
         private static void EvaluateStandardShader(RuleContext c) {
@@ -122,6 +123,18 @@ namespace Mochie {
             int sampleMode = c.Int("_PrimarySampleMode");
             bool packed = c.On("_WORKFLOW_PACKED_ON", workflow == 1);
             bool specular = c.On("_WORKFLOW_SPECULAR_ON", workflow == 2);
+
+            if (isMobile) {
+                c.Strip("_HeightMap", "Standard Mobile doesn't have parallax");
+                c.Strip("_HeightMask", "Standard Mobile doesn't have parallax");
+                foreach (string property in StandardMobileDetailTextures)
+                    c.Strip(property, "Standard Mobile only has detail base color and normal maps");
+                foreach (string property in StandardMobileRainTextures)
+                    c.Strip(property, "Standard Mobile doesn't have rain");
+                c.Strip("_NoiseTexSSR", "Standard Mobile doesn't have screen space reflections");
+                c.Strip("_VertexMask", "Standard Mobile doesn't have vertex manipulation");
+                c.Strip("_WindNoiseTex", "Standard Mobile doesn't have vertex manipulation");
+            }
 
             // Primary workflow
             if (c.Off("_WORKFLOW_PACKED_ON", workflow != 1))
@@ -136,11 +149,12 @@ namespace Mochie {
             }
             else if (specular) {
                 c.Strip("_MetallicMap", "Primary workflow is Specular (no metallic map)");
+                c.Strip("_DetailMetallicMap", "Primary workflow is Specular (no metallic for detail metallic to blend into)");
                 if (c.Is("_SmoothnessSource", 1))
                     c.Strip("_RoughnessMap", "Smoothness source is Specular Alpha");
             }
 
-            // Parallax (matches enableParallax in StandardEditor.SetKeywords)
+            // Parallax (matches StandardEditor.SetKeywords)
             bool parallaxProperty = (workflow != 1 ? c.HasTex("_HeightMap") : c.Int("_PackedHeight") == 1) && sampleMode != 3;
             if (c.Off("_PARALLAX_ON", !parallaxProperty)) {
                 c.Strip("_HeightMap", "Parallax is inactive (triplanar sampling)");
@@ -157,15 +171,17 @@ namespace Mochie {
                 c.Strip("_DetailOcclusionMap", "Detail workflow is Packed (separate detail occlusion unused)");
             }
 
-            // Detail mask (DETAIL_MASK_NEEDED in StandardDefines.cginc). The packed detail workflow blends even without a texture.
+            // Detail mask
             bool anyDetailKeyword = c.Kw("_DETAIL_MAINTEX_ON") || c.Kw("_DETAIL_NORMAL_ON") || c.Kw("_DETAIL_METALLIC_ON") ||
                                     c.Kw("_DETAIL_ROUGHNESS_ON") || c.Kw("_DETAIL_OCCLUSION_ON") || c.Kw("_WORKFLOW_DETAIL_PACKED_ON");
             bool anyDetailProperty = c.HasTex("_DetailMainTex") || c.HasTex("_DetailNormalMap") || c.HasTex("_DetailMetallicMap") ||
                                      c.HasTex("_DetailRoughnessMap") || c.HasTex("_DetailOcclusionMap") || detailWorkflow == 1;
             if (!anyDetailKeyword && !anyDetailProperty)
                 c.Strip("_DetailMask", "No detail textures are in use");
+            else if (isMobile && !c.Kw("_DETAIL_MAINTEX_ON") && !c.Kw("_DETAIL_NORMAL_ON") && !c.HasTex("_DetailMainTex") && !c.HasTex("_DetailNormalMap"))
+                c.Strip("_DetailMask", "No detail textures Standard Mobile has are in use");
 
-            // Emission (_EMISSION_ON follows the Emission checkbox; pulse and AudioLink only multiply the result)
+            // Emission
             if (c.Off("_EMISSION_ON", c.EmissiveIsBlack)) {
                 c.Strip("_EmissionMap", "Emission is disabled");
                 c.Strip("_EmissionMask", "Emission is disabled");
@@ -194,16 +210,20 @@ namespace Mochie {
             else if (c.Is("_PuddleToggle", 0))
                 c.Strip("_PuddleTexture", "Puddles are disabled");
 
+            // Wetness
+            if (c.Off("_WETNESS_ON", c.Int("_WetnessToggle") == 0))
+                c.Strip("_WetnessMap", "Wetness is disabled");
+
             // Rain
             int rainMode = c.Int("_RainMode");
             bool rainKeyword = c.Kw("_RAIN_DROPLETS_ON") || c.Kw("_RAIN_RIPPLES_ON") || c.Kw("_RAIN_AUTO_ON");
             bool dropletKeyword = c.Kw("_RAIN_DROPLETS_ON") || c.Kw("_RAIN_AUTO_ON");
-            if (!rainKeyword && rainMode == 0) {
+            if (!rainKeyword && c.Int("_RainToggle") == 0) {
                 c.Strip("_RainMask", "Rain is disabled");
                 c.Strip("_RainSheet", "Rain is disabled");
                 c.Strip("_DropletMask", "Rain is disabled");
             }
-            else if (!dropletKeyword && rainMode == 2) {
+            else if (!dropletKeyword && rainMode == 1) {
                 c.Strip("_RainSheet", "Rain mode is Ripples (droplet sheet unused)");
                 c.Strip("_DropletMask", "Rain mode is Ripples (droplet mask unused)");
             }
@@ -215,8 +235,8 @@ namespace Mochie {
             if (c.Off("_SSR_ON", c.Int("_SSRToggle") == 0))
                 c.Strip("_NoiseTexSSR", "SSR is disabled");
 
-            // Vertex manipulation and wind
-            if (c.Off("_VERTEX_MANIPULATION_ON", c.Int("_VertexManipulationToggle") == 0)) {
+            // Vertex manipulation and wind (runtime branches)
+            if (c.Is("_VertexManipulationToggle", 0)) {
                 c.Strip("_VertexMask", "Vertex manipulation is disabled");
                 c.Strip("_WindNoiseTex", "Vertex manipulation is disabled");
             }
@@ -224,14 +244,16 @@ namespace Mochie {
                 c.Strip("_WindNoiseTex", "Wind is disabled");
             }
 
-            // Subsurface scattering (runtime branch)
-            if (c.Is("_Subsurface", 0))
+            // Subsurface scattering
+            if (isMobile)
+                c.Strip("_ThicknessMap", "Standard Mobile doesn't have subsurface scattering");
+            else if (c.Off("_SUBSURFACE_ON", c.Int("_Subsurface") == 0))
                 c.Strip("_ThicknessMap", "Subsurface scattering is disabled");
 
-            // ApplyCustomLUT is commented out in StandardInput.cginc, so the LUT is never sampled.
+            // ApplyCustomLUT is commented out in StandardInput.cginc
             c.Strip("_ColorGradingLUT", "The shader doesn't currently sample a custom LUT");
 
-            // Filament shading model LUT (runtime branch)
+            // Filament LUT (runtime branch)
             if (c.IsNot("_ShadingModel", 1))
                 c.Strip("_DFG", "Shading model is not Google Filament");
 
@@ -243,13 +265,13 @@ namespace Mochie {
 
         #region Uber Shader Rules
         private static void EvaluateUberShader(RuleContext c) {
-            bool isX = MGUI.IsXVersion(c.mat);
+            bool isPro = MGUI.IsProVersion(c.mat);
             bool isOutline = MGUI.IsOutline(c.mat);
             int renderMode = c.Int("_RenderMode", 1);
             bool noShading = renderMode == 0;
             int workflow = c.Int("_PBRWorkflow");
 
-            // Unlit: SHADING_ENABLED blocks are compiled out
+            // Unlit
             if (c.Off("_SHADING_ON", noShading)) {
                 foreach (string property in UberShadingOnlyTextures)
                     c.Strip(property, "Shading is disabled");
@@ -260,7 +282,7 @@ namespace Mochie {
                     c.Strip("_MetallicGlossMap", "Shading is disabled");
             }
 
-            // Workflow (0: Metallic, 1: Specular, 2: Specular (Alpha Smoothness), 3: Packed)
+            // Workflow
             if (c.Off("_PACKED_WORKFLOW_ON", workflow < 3 || noShading))
                 c.Strip("_PackedMap", "Workflow is not Packed");
             if (c.On("_PACKED_WORKFLOW_ON", workflow >= 3 && !noShading)) {
@@ -276,11 +298,10 @@ namespace Mochie {
                     c.Strip("_SmoothnessMap", "Workflow is Specular (Alpha Smoothness)");
             }
             else if (!c.Kw("_SPECULAR_WORKFLOW_ON") && workflow == 0) {
-                // In the Metallic workflow _SpecGlossMap is the roughness map, so only the smoothness map is unused.
                 c.Strip("_SmoothnessMap", "Workflow is Metallic");
             }
 
-            // Parallax (matches usingParallax in UberEditor.ApplyMaterialSettings)
+            // Parallax (matches UberEditor.ApplyMaterialSettings)
             bool parallaxProperty = (workflow < 3 ? c.HasTex("_ParallaxMap") : c.HasTex("_PackedMap") && c.Int("_EnablePackedHeight") == 1) && !noShading;
             if (c.Off("_PARALLAXMAP_ON", !parallaxProperty))
                 c.Strip("_ParallaxMap", "Parallax is inactive");
@@ -297,24 +318,23 @@ namespace Mochie {
             if (!anyDetail)
                 c.Strip("_DetailMask", "No detail textures are in use");
 
-            // Reflections. With Environment reflections an assigned _ReflCube is the fallback for scenes without
-            // reflection data (_REFLECTION_FALLBACK_ON), so it's only unused when reflections are off.
-            int reflections = c.Int("_Reflections");
-            if (c.Off("_REFLECTIONS_ON", reflections == 0 || noShading)) {
+            // Reflections
+            bool reflections = c.Int("_ReflectionsToggle") == 1;
+            if (c.Off("_REFLECTIONS_ON", !reflections || noShading)) {
                 c.Strip("_ReflCube", "Reflections are disabled");
                 c.Strip("_ReflectionMask", "Reflections are disabled");
             }
-            if (c.Off("_SCREENSPACE_REFLECTIONS_ON", !(c.Int("_SSR") == 1 && reflections == 1 && !noShading)))
+            if (c.Off("_SCREENSPACE_REFLECTIONS_ON", !(c.Int("_SSR") == 1 && reflections && !noShading)))
                 c.Strip("_NoiseTexSSR", "SSR is disabled");
 
             // Specular highlights
-            int specular = c.Int("_Specular");
-            if (c.Off("_SPECULAR_ON", specular == 0 || noShading))
+            bool specular = c.Int("_SpecularToggle") == 1;
+            if (c.Off("_SPECULAR_ON", !specular || noShading))
                 c.Strip("_SpecularMask", "Specular highlights are disabled");
-            if (c.Off("_SPECULAR_COMBINED_ON", specular != 3 || noShading))
+            if (c.Off("_SPECULAR_COMBINED_ON", !specular || c.Int("_Specular") != 2 || noShading))
                 c.Strip("_InterpMask", "Specular mode is not Combined");
 
-            // Matcaps. Matcap 1 is enabled by _UseMatcap1, which the editor sets when _Matcap1 has a texture.
+            // Matcaps
             if (c.Off("_MATCAP_ON", c.Int("_MatcapToggle") == 0 || noShading)) {
                 c.Strip("_Matcap", "Matcaps are disabled");
                 c.Strip("_MatcapMask", "Matcaps are disabled");
@@ -336,13 +356,15 @@ namespace Mochie {
                 }
             }
 
-            // Shadows (runtime branch: 0 Off, 1 Manual Blend, 2 Ramp)
-            if (c.Is("_ShadowMode", 0)) {
-                c.Strip("_ShadowRamp", "Shadows are disabled");
-                c.Strip("_DetailShadowMap", "Shadows are disabled");
-                c.Strip("_ShadowMask", "Shadows are disabled");
+            // Shadows (runtime branches)
+            bool shadowsOff = c.Is("_ShadowToggle", 0);
+            if (shadowsOff || c.Is("_ToonRampToggle", 0)) {
+                c.Strip("_ShadowRamp", "The toon ramp is disabled");
+                c.Strip("_DetailShadowMap", "The toon ramp is disabled");
+                if (shadowsOff || c.Is("_RealtimeShadowToggle", 0))
+                    c.Strip("_ShadowMask", "Shadows are disabled");
             }
-            else if (c.Is("_ShadowMode", 1)) {
+            else if (c.Is("_ShadowMode", 0)) {
                 c.Strip("_ShadowRamp", "Shadow mode is Manual Blend (ramp texture unused)");
             }
 
@@ -353,7 +375,7 @@ namespace Mochie {
                 c.Strip("_SubsurfaceMask", "Subsurface scattering is disabled");
             }
 
-            // Rim lighting (strength multiplies the whole effect)
+            // Rim lighting
             if (c.Off("_RIM_ON", c.Int("_RimLighting") == 0 || noShading) || c.ZeroFloat("_RimStr")) {
                 c.Strip("_RimTex", "Rim lighting is disabled");
                 c.Strip("_RimMask", "Rim lighting is disabled");
@@ -363,7 +385,6 @@ namespace Mochie {
                 c.Strip("_ERimMask", "Environment rim is disabled");
             }
 
-            // Diffuse mask only scales Disney diffuse and spherical harmonics
             if (c.ZeroFloat("_DisneyDiffuse") && c.ZeroFloat("_SHStr"))
                 c.Strip("_DiffuseMask", "Disney diffuse and spherical harmonics strengths are zero");
 
@@ -371,7 +392,7 @@ namespace Mochie {
             if (c.Is("_UseAlphaMask", 0))
                 c.Strip("_AlphaMask", "Alpha source is Base Color Alpha");
 
-            // Cubemap base color (0: 2D, 1: Cubemap, 2: Combined)
+            // Cubemap base color
             int cubeMode = c.Int("_CubeMode");
             if (c.Off("_CUBEMAP_ON", cubeMode != 1) && c.Off("_CUBEMAP_COMBINED_ON", cubeMode != 2))
                 c.Strip("_MainTexCube0", "Base color mode is 2D");
@@ -415,9 +436,9 @@ namespace Mochie {
                 c.Strip("_PulseMask", "Emission is disabled");
             }
             else {
-                if (c.BlackColor("_EmissionColor") || c.ZeroFloat("_EmissIntensity"))
+                if ((c.BlackColor("_EmissionColor") || c.ZeroFloat("_EmissIntensity")) && c.IsNot("_EmissBlending", 1))
                     c.Strip("_EmissionMap", "Emission colour or intensity is zero");
-                if (c.BlackColor("_EmissionColor2") || c.ZeroFloat("_EmissIntensity2"))
+                if ((c.BlackColor("_EmissionColor2") || c.ZeroFloat("_EmissIntensity2")) && c.IsNot("_EmissBlending2", 1))
                     c.Strip("_EmissionMap2", "Emission 2 colour or intensity is zero");
                 if (c.Off("_PULSE_ON", c.Int("_PulseToggle") == 0))
                     c.Strip("_PulseMask", "Emission pulse is disabled");
@@ -436,44 +457,43 @@ namespace Mochie {
 
             // Spritesheets
             bool spritesheetsOff = c.Off("_FLIPBOOK_ON", c.Int("_EnableSpritesheet") == 0 && c.Int("_EnableSpritesheet1") == 0);
-            StripUberSpritesheet(c, spritesheetsOff, "_EnableSpritesheet", "_SpritesheetMode0", "_Spritesheet", "_Flipbook0", "0");
+            // Spritesheet 1 reads its flipbook with _Flipbook0's sampler
+            bool flipbook1Sampled = !spritesheetsOff && !c.Is("_EnableSpritesheet1", 0) && !c.Is("_SpritesheetMode1", 1);
+            StripUberSpritesheet(c, spritesheetsOff, "_EnableSpritesheet", "_SpritesheetMode0", "_Spritesheet", flipbook1Sampled ? null : "_Flipbook0", "0");
             StripUberSpritesheet(c, spritesheetsOff, "_EnableSpritesheet1", "_SpritesheetMode1", "_Spritesheet1", "_Flipbook1", "1");
 
-            // Outlines only exist on the Outline variants, where the outline pass always runs.
-            // (_OutlineMask on Outline variants is handled by the masking rules below.)
+            // Outlines
             if (!isOutline) {
                 c.Strip("_OutlineTex", "Outlines only exist on the Outline variants");
                 c.Strip("_OutlineMask", "Outlines only exist on the Outline variants");
             }
 
-            // UV distortion. The offset is only applied to the six target toggles.
+            // UV distortion
             int distortionStyle = c.Int("_DistortionStyle");
             bool noDistortionTargets = c.Is("_DistortMainUV", 0) && c.Is("_DistortDetailUV", 0) && c.Is("_DistortEmissUV", 0) &&
-                                       c.Is("_DistortRimUV", 0) && c.Is("_DistortMatcap0", 0) && c.Is("_DistortMatcap1", 0);
-            if (c.Off("_UV_DISTORTION_ON", distortionStyle == 0) || noDistortionTargets || c.ZeroFloat("_DistortUVStr")) {
+                                       c.Is("_DistortEmissUV2", 0) && c.Is("_DistortRimUV", 0) && c.Is("_DistortMatcap0", 0) &&
+                                       c.Is("_DistortMatcap1", 0);
+            if (c.Off("_UV_DISTORTION_ON", c.Int("_DistortionToggle") == 0) || noDistortionTargets || c.ZeroFloat("_DistortUVStr")) {
                 c.Strip("_DistortUVMap", "UV distortion is disabled or has no targets");
                 c.Strip("_DistortUVMask", "UV distortion is disabled or has no targets");
             }
-            else if (c.Off("_UV_DISTORTION_NORMALMAP_ON", distortionStyle != 1)) {
+            else if (c.Off("_UV_DISTORTION_NORMALMAP_ON", distortionStyle != 0)) {
                 c.Strip("_DistortUVMap", "UV distortion mode is Simplex");
             }
 
             // Vertex manipulation
             if (c.Off("_VERTEX_MANIP_ON", c.Int("_VertexManipulationToggle") == 0)) {
-                c.Strip("_VertexExpansionMask", "Vertex manipulation is disabled");
-                c.Strip("_VertexRoundingMask", "Vertex manipulation is disabled");
+                c.Strip("_VertexManipMask", "Vertex manipulation is disabled");
             }
-            else {
-                if (c.ZeroVector3("_VertexExpansion"))
-                    c.Strip("_VertexExpansionMask", "Vertex expansion is zero");
-                if (c.ZeroFloat("_VertexRounding"))
-                    c.Strip("_VertexRoundingMask", "Vertex rounding is zero");
+            else if (c.ZeroVector3("_VertexExpansion") && c.ZeroFloat("_VertexRounding") && c.ZeroVector3("_VertexRotation") && c.ZeroVector3("_VertexRotationSpeed") && c.ZeroVector3("_VertexWave")
+                && c.ZeroVector3("_VertexPosition") && c.Int("_VertexClock") == 0 && c.Int("_VertexWorldLock") == 0) {
+                c.Strip("_VertexManipMask", "Vertex manipulation has nothing for its mask to affect");
             }
 
-            // AudioLink geometry effects (geometry shader, Uber X only)
-            if (!isX) {
-                c.Strip("_AudioLinkTriOffsetMask", "AudioLink triangle offset only exists on Uber X");
-                c.Strip("_AudioLinkWireframeMask", "AudioLink wireframe only exists on Uber X");
+            // AudioLink geometry effects (Uber Pro only)
+            if (!isPro) {
+                c.Strip("_AudioLinkTriOffsetMask", "AudioLink triangle offset only exists on Uber Pro");
+                c.Strip("_AudioLinkWireframeMask", "AudioLink wireframe only exists on Uber Pro");
             }
             else if (c.Off("_AUDIOLINK_ON", c.Int("_AudioLinkToggle") == 0)) {
                 c.Strip("_AudioLinkTriOffsetMask", "AudioLink is disabled");
@@ -486,9 +506,10 @@ namespace Mochie {
                     c.Strip("_AudioLinkWireframeMask", "AudioLink wireframe strength is zero");
             }
 
-            // Dissolve (Uber X only; 0: Off, 1: Texture, 2: Simplex, 3: Geometry)
+            // Dissolve (Uber Pro only)
+            bool dissolve = c.Int("_DissolveToggle") == 1;
             int dissolveStyle = c.Int("_DissolveStyle");
-            if (c.Off("_DISSOLVE_TEXTURE_ON", dissolveStyle != 1 || !isX)) {
+            if (c.Off("_DISSOLVE_TEXTURE_ON", !dissolve || dissolveStyle != 0 || !isPro)) {
                 c.Strip("_DissolveTex", "Dissolve mode is not Texture");
                 c.Strip("_DissolveFlow", "Dissolve mode is not Texture");
             }
@@ -496,16 +517,17 @@ namespace Mochie {
                 c.Strip("_DissolveFlow", "Dissolve flow blending is disabled");
             }
             bool anyDissolveKeyword = c.Kw("_DISSOLVE_TEXTURE_ON") || c.Kw("_DISSOLVE_SIMPLEX_ON") || c.Kw("_DISSOLVE_GEOMETRY_ON");
-            if (!anyDissolveKeyword && (dissolveStyle == 0 || !isX))
+            if (!anyDissolveKeyword && (!dissolve || !isPro))
                 c.Strip("_DissolveMask", "Dissolve is disabled");
 
-            // Masking mode (0: Off, 1: Separate, 2: Packed)
+            // Masks
+            bool masking = c.Int("_MaskingToggle") == 1;
             int maskingMode = c.Int("_MaskingMode");
-            if (c.Off("_SEPARATE_MASKING_ON", maskingMode != 1)) {
+            if (c.Off("_SEPARATE_MASKING_ON", !masking || maskingMode != 0)) {
                 foreach (string property in UberSeparateMasks)
                     c.Strip(property, "Masking mode is not Separate");
             }
-            if (c.Off("_PACKED_MASKING_ON", maskingMode != 2)) {
+            if (c.Off("_PACKED_MASKING_ON", !masking || maskingMode != 1)) {
                 c.Strip("_PackedMask0", "Masking mode is not Packed");
                 c.Strip("_PackedMask1", "Masking mode is not Packed");
                 c.Strip("_PackedMask2", "Masking mode is not Packed");
@@ -516,12 +538,13 @@ namespace Mochie {
         private static void StripUberSpritesheet(RuleContext c, bool allOff, string toggle, string mode, string sheet, string flipbook, string label) {
             if (allOff || c.Is(toggle, 0)) {
                 c.Strip(sheet, $"Spritesheet {label} is disabled");
-                c.Strip(flipbook, $"Spritesheet {label} is disabled");
+                if (flipbook != null)
+                    c.Strip(flipbook, $"Spritesheet {label} is disabled");
             }
             else if (c.Is(mode, 0)) {
                 c.Strip(sheet, $"Spritesheet {label} mode is Flipbook (sprite sheet texture unused)");
             }
-            else if (c.Is(mode, 1)) {
+            else if (c.Is(mode, 1) && flipbook != null) {
                 c.Strip(flipbook, $"Spritesheet {label} mode is Sprite Sheet (flipbook array unused)");
             }
         }
@@ -538,14 +561,14 @@ namespace Mochie {
             if (c.Off("_WORKFLOW_PACKED_ON", workflow != 1))
                 c.Strip("_PackedMap", "Workflow is not Packed");
 
-            // Rain (0: Off, 1: Droplets, 2: Ripples, 3: Automatic)
+            // Rain
             int rainMode = c.Int("_RainMode");
-            if (c.Off("_RAIN_ON", rainMode == 0)) {
+            if (c.Off("_RAIN_ON", c.Int("_RainToggle") == 0)) {
                 c.Strip("_RainMask", "Rain is disabled");
                 c.Strip("_RainSheet", "Rain is disabled");
                 c.Strip("_DropletMask", "Rain is disabled");
             }
-            else if (c.On("_RAINMODE_RIPPLE", rainMode == 2)) {
+            else if (c.On("_RAINMODE_RIPPLE", rainMode == 1)) {
                 c.Strip("_RainSheet", "Rain mode is Ripples");
                 c.Strip("_DropletMask", "Rain mode is Ripples");
             }
@@ -566,133 +589,124 @@ namespace Mochie {
                 c.Strip("_EmissionMap", "Emission is disabled");
             else if (c.BlackColor("_EmissionColor") || c.ZeroFloat("_EmissionStrength"))
                 c.Strip("_EmissionMap", "Emission colour or strength is zero");
+
+            if (c.Off("_FILAMENT_ON", c.Int("_ShadingModel") != 1))
+                c.Strip("_DFG", "Shading model is not Google Filament");
         }
         #endregion
 
         #region Water Shader Rules
         private static void EvaluateWaterShader(RuleContext c) {
-            // Underwater Visuals is the only water shader with _CausticsMode
-            if (c.mat.HasProperty("_CausticsMode")) {
+            if (UnderwaterWaterLink.IsUnderwater(c.mat)) {
                 EvaluateUnderwaterShader(c);
                 return;
             }
 
-            // _FlowMap is never stripped: its sampler (sampler_FlowMap) is shared by most Water textures.
-            // _DetailBaseColor and _DetailNormal are never stripped: their keywords follow texture presence
-            // (_DetailTextureMode is Decal Mode, not an enable toggle).
+            // _FlowMap's sampler is shared by most Water textures, and the water's baked maps are always read, so they're never stripped
+
+            if (MGUI.IsWaterMobile(c.mat)) {
+                foreach (string property in WaterMobileMissingTextures)
+                    c.Strip(property, "Water Mobile doesn't have screen space reflections, caustics, AreaLit or LTCGI");
+                foreach (string property in AreaLitTextures)
+                    c.Strip(property, "Water Mobile doesn't have AreaLit");
+            }
 
             if (c.On("_OPAQUE_MODE_ON", c.Int("_TransparencyMode") == 0))
-                c.Strip("_OpacityMask", "Transparency mode is Opaque");
+                c.Strip("_OpacityMask", "Blending mode is Opaque");
 
-            // Normal maps (0: Texture, 1: Flipbook)
-            int normalMapMode = c.Int("_NormalMapMode");
-            if (c.Off("_NORMALMAP_FLIPBOOK_ON", normalMapMode == 0))
-                c.Strip("_NormalMapFlipbook", "Normal map mode is Texture");
-            if (c.On("_NORMALMAP_FLIPBOOK_ON", normalMapMode == 1)) {
+            // Normal maps and their caustics
+            bool flipbook = c.On("_NORMALMAP_FLIPBOOK_ON", c.Int("_NormalMapMode") == 1);
+            if (flipbook) {
                 c.Strip("_NormalMap0", "Normal map mode is Flipbook");
                 c.Strip("_NormalMap1", "Normal map mode is Flipbook");
+                c.Strip("_NormalMapCaustics0", "Normal map mode is Flipbook");
+                c.Strip("_NormalMapCaustics1", "Normal map mode is Flipbook");
             }
-            else if (c.Off("_NORMALMAP_1_ON", c.Int("_Normal1Toggle", 1) == 0)) {
-                c.Strip("_NormalMap1", "Secondary normal map is disabled");
+            else if (c.Off("_NORMALMAP_FLIPBOOK_ON", c.Int("_NormalMapMode") == 0)) {
+                c.Strip("_NormalMapFlipbook", "Normal map mode is Textures");
+                c.Strip("_NormalMapFlipbookCaustics", "Normal map mode is Textures");
+            }
+            if (c.Off("_CAUSTICS_ON", c.Int("_CausticsToggle") == 0)) {
+                c.Strip("_NormalMapCaustics0", "Caustics are disabled");
+                c.Strip("_NormalMapCaustics1", "Caustics are disabled");
+                c.Strip("_NormalMapFlipbookCaustics", "Caustics are disabled");
             }
 
-            if (c.Off("_REFLECTIONS_MANUAL_ON", c.Int("_Reflections", 1) != 2))
-                c.Strip("_ReflCube", "Reflection mode is not Cubemap");
             if (c.Off("_SCREENSPACE_REFLECTIONS_ON", c.Int("_SSR") == 0))
                 c.Strip("_NoiseTexSSR", "SSR is disabled");
 
-            if (c.Off("_FLOW_ON", c.Int("_FlowToggle", 1) == 0))
-                c.Strip("_BlendNoise", "Flow mapping is disabled");
+            if (c.Is("_FlowToggle", 0))
+                c.Strip("_BlendNoise", "Flow is disabled");
             else if (c.Is("_BlendNoiseSource", 0))
                 c.Strip("_BlendNoise", "Blend noise source is Flowmap Alpha");
 
-            // Vertex offset (0: Off, 1: Noise Texture, 2: Gerstner, 3: Voronoi, 4: Flipbook)
-            int vertOffsetMode = c.Int("_VertOffsetMode");
-            if (c.Off("_NOISE_TEXTURE_ON", vertOffsetMode != 1))
-                c.Strip("_NoiseTex", "Vertex offset mode is not Noise Texture");
-            if (c.Off("_VERT_FLIPBOOK_ON", vertOffsetMode != 4))
-                c.Strip("_VertOffsetFlipbook", "Vertex offset mode is not Flipbook");
-            if (c.Off("_GERSTNER_WAVES_ON", vertOffsetMode != 2))
-                c.Strip("_TANoiseTex", "Vertex offset mode is not Gerstner Waves");
-            else if (c.ZeroFloat("_WaveWarpStrength"))
-                c.Strip("_TANoiseTex", "Wave warp strength is 0");
-            bool vertOffsetKeyword = c.Kw("_NOISE_TEXTURE_ON") || c.Kw("_GERSTNER_WAVES_ON") || c.Kw("_VORONOI_ON") || c.Kw("_VERT_FLIPBOOK_ON");
-            if (!vertOffsetKeyword && vertOffsetMode == 0)
-                c.Strip("_VertexOffsetMask", "Vertex offset is disabled");
+            if (c.Off("_VERT_FLIPBOOK_ON", c.Int("_VertOffsetFlipbookToggle") == 0))
+                c.Strip("_VertOffsetFlipbook", "Wave flipbook is disabled");
 
-            // Caustics (0: Off, 1: Voronoi, 2: Texture, 3: Flipbook)
-            int caustics = c.Int("_CausticsToggle", 3);
-            bool textureCausticsOff = c.Off("_CAUSTICS_TEXTURE_ON", caustics != 2);
-            if (textureCausticsOff) {
-                c.Strip("_CausticsTex", "Caustics mode is not Texture");
-                c.Strip("_CausticsShadow", "Caustics mode is not Texture");
-            }
-            if (c.Off("_CAUSTICS_FLIPBOOK_ON", caustics != 3))
-                c.Strip("_CausticsTexArray", "Caustics mode is not Flipbook");
-            if (textureCausticsOff && c.Off("_CAUSTICS_VORONOI_ON", caustics != 1))
-                c.Strip("_CausticsDistortionTex", "Caustics distortion is only used by Voronoi and Texture caustics");
-
-            // Foam (_FoamMode is a runtime branch: 0 Depth, 1 Mask, 2 Vertex Color)
-            if (c.Off("_FOAM_ON", c.Int("_FoamToggle", 1) == 0)) {
-                c.Strip("_FoamMap", "Foam is disabled");
+            // Foam
+            if (c.Is("_FoamToggle", 0)) {
                 c.Strip("_FoamTex", "Foam is disabled");
+                c.Strip("_FoamTex2", "Foam is disabled");
                 c.Strip("_FoamNoiseTex", "Foam is disabled");
+                c.Strip("_FoamMap", "Foam is disabled");
             }
-            else if (c.IsNot("_FoamMode", 1)) {
-                c.Strip("_FoamMap", "Foam mode is not Mask");
+            else if (c.Is("_PlacedFoamToggle", 0)) {
+                c.Strip("_FoamMap", "Placed foam is disabled");
+            }
+            else if (c.Is("_FoamMode", 1)) {
+                c.Strip("_FoamMap", "Placed foam source is Vertex Color");
             }
 
-            if (c.Off("_RAIN_ON", c.Int("_RainToggle") == 0))
+            if (c.Is("_RainToggle", 0))
                 c.Strip("_RippleMask", "Rain is disabled");
 
+            if (c.Is("_EmissionToggle", 0))
+                c.Strip("_EmissionMap", "Emission is disabled");
+
             StripAreaLit(c, "_AreaLitMask");
-            StripBakeryRNM(c);
             StripLTCGI(c);
 
-            if (c.Off("_EMISSION_ON", c.EmissiveIsBlack))
-                c.Strip("_EmissionMap", "Emission is disabled");
-            else if (c.BlackColor("_EmissionColor"))
-                c.Strip("_EmissionMap", "Emission colour is black");
+            // Mochie Pro's decals and FFT waves, stripped ones keep their baked maps and Custom Render Textures out of the build
+            if (c.Off("_DECALS_ON", c.Int("_DecalsToggle") == 0)) {
+                foreach (string property in WaterDecalTextures)
+                    c.Strip(property, "Decals are disabled");
+            }
+            if (c.Off("_FFT_ON", c.Int("_FFTToggle") == 0)) {
+                foreach (string property in WaterFFTTextures)
+                    c.Strip(property, "FFT Waves are disabled");
+            }
         }
 
         private static void EvaluateUnderwaterShader(RuleContext c) {
-            // Caustics (0: Voronoi, 1: Texture, 2: Flipbook)
-            int mode = c.Int("_CausticsMode", 2);
-            bool causticsOff = c.Off("CAUSTICS_ENABLED", c.Int("_CausticsToggle", 1) == 0);
-            bool textureOff = causticsOff || c.Off("_CAUSTICS_TEXTURE_ON", mode != 1);
-            if (textureOff)
-                c.Strip("_CausticsTex", "Caustics mode is not Texture");
-            if (causticsOff || c.Off("_CAUSTICS_FLIPBOOK_ON", mode != 2))
-                c.Strip("_CausticsTexArray", "Caustics mode is not Flipbook");
-            if (textureOff && (causticsOff || c.Off("_CAUSTICS_VORONOI_ON", mode != 0)))
-                c.Strip("_CausticsDistortionTex", "Caustics distortion is only used by Voronoi and Texture caustics");
+            foreach (string name in c.mat.GetTexturePropertyNames())
+                c.Strip(name, "Old Underwater materials draw nothing, the water's Underwater tab replaces them");
         }
         #endregion
 
         #region ScreenFX Shader Rules
         private static void EvaluateScreenFXShader(RuleContext c) {
-            // Most Screen FX features are runtime branches, so every toggle below is also checked for animation.
-            if (c.IsNot("_ShakeModel", 3))
+            // Most Screen FX features are runtime branches, so every toggle is also checked for animation
+            if (c.Is("_ShakeToggle", 0) || c.IsNot("_ShakeModel", 2))
                 c.Strip("_ShakeNoiseTex", "Shake mode is not Noise");
 
-            if (!c.Kw("_DISTORTION_ON") && !c.Kw("_DISTORTION_WORLD_ON") && c.Int("_DistortionModel") == 0)
+            if (!c.Kw("_DISTORTION_ON") && !c.Kw("_DISTORTION_WORLD_ON") && c.Int("_DistortionToggle") == 0)
                 c.Strip("_NormalMap", "Distortion is disabled");
 
-            if (!MGUI.IsXVersion(c.mat)) {
-                foreach (string property in ScreenFXXOnlyTextures)
-                    c.Strip(property, "Only Screen FX X has outlines, screenspace textures and triplanar effects");
+            if (!MGUI.IsProVersion(c.mat)) {
+                foreach (string property in ScreenFXProOnlyTextures)
+                    c.Strip(property, "Only Screen FX Pro has outlines, screenspace textures and triplanar effects");
                 return;
             }
 
-            if (c.Is("_SST", 0))
+            if (c.Is("_SSTToggle", 0))
                 c.Strip("_ScreenTex", "Screenspace texture is disabled");
 
-            if (c.Is("_Triplanar", 0)) {
+            if (c.Is("_TriplanarToggle", 0)) {
                 c.Strip("_TPTexture", "Triplanar effect is disabled");
                 c.Strip("_TPNoiseTex", "Triplanar effect is disabled");
             }
 
-            if (c.Is("_OutlineType", 0)) {
+            if (c.Is("_OutlineToggle", 0)) {
                 c.Strip("_OutlineCube", "Outlines are disabled");
                 c.Strip("_OutlineCubeAlt", "Outlines are disabled");
                 c.Strip("_OutlineBackgroundCube", "Outlines are disabled");
@@ -719,22 +733,26 @@ namespace Mochie {
 
         #region Particle Shader Rules
         private static void EvaluateParticleShader(RuleContext c) {
-            bool isX = MGUI.IsXVersion(c.mat);
+            bool isPro = MGUI.IsProVersion(c.mat);
 
-            // _SecondTex is never stripped: layering (_LAYERED_TEX_ON) is enabled whenever it's assigned.
+            // _SecondTex is never stripped, layering turns on whenever it's assigned
 
             if (c.Off("_ALPHA_MASK_ON", c.Int("_AlphaSource") != 1))
                 c.Strip("_AlphaMask", "Alpha source is Base Color");
 
             int lightingToggle = c.Int("_LightingToggle");
             int workflow = c.Int("_Workflow");
-            bool lightingOff = c.Off("_LIGHTING_ON", lightingToggle == 0);
+            // Simple shading has its own keyword and reads none of the lighting textures
+            bool lightingOff = c.Off("_LIGHTING_ON", lightingToggle != 1);
+            bool simpleOff = c.Off("_LIGHTING_SIMPLE_ON", lightingToggle != 2);
             if (lightingOff) {
-                c.Strip("_NormalMapLighting", "Lighting is disabled");
-                c.Strip("_MetallicMap", "Lighting is disabled");
-                c.Strip("_RoughnessMap", "Lighting is disabled");
-                c.Strip("_OcclusionMap", "Lighting is disabled");
-                c.Strip("_PackedMap", "Lighting is disabled");
+                string reason = lightingToggle == 2 ? "Shading is Simple" : "Lighting is disabled";
+                c.Strip("_NormalMapLighting", reason);
+                c.Strip("_MetallicMap", reason);
+                c.Strip("_RoughnessMap", reason);
+                c.Strip("_OcclusionMap", reason);
+                c.Strip("_PackedMap", reason);
+                c.Strip("_DFG", reason);
             }
             else {
                 if (c.On("_WORKFLOW_PACKED_ON", workflow == 1)) {
@@ -744,10 +762,12 @@ namespace Mochie {
                 }
                 if (c.Off("_WORKFLOW_PACKED_ON", workflow != 1))
                     c.Strip("_PackedMap", "Workflow is Separate");
+                if (c.Off("_FILAMENT_ON", c.Int("_ShadingModel") != 1))
+                    c.Strip("_DFG", "Shading model is not Google Filament");
             }
 
-            // Emission is only compiled with lighting enabled
-            if (c.Off("_EMISSION_ON", c.Int("_Emission") == 0) || lightingOff)
+            // Emission is only compiled with lighting
+            if (c.Off("_EMISSION_ON", c.Int("_Emission") == 0) || (lightingOff && simpleOff))
                 c.Strip("_EmissionMap", "Emission is disabled");
             else if (c.BlackColor("_EmissionColor"))
                 c.Strip("_EmissionMap", "Emission colour is black");
@@ -755,13 +775,13 @@ namespace Mochie {
             if (c.Off("_DISTORTION_ON", c.Int("_Distortion") == 0))
                 c.Strip("_NormalMap", "Distortion is disabled");
 
-            if (!isX)
-                c.Strip("_DissolveNoise", "Dissolve only exists on Particles X");
+            if (!isPro)
+                c.Strip("_DissolveNoise", "Dissolve only exists on Particles Pro");
             else if (c.Off("_DISSOLVE_ON", c.Int("_Dissolve") == 0))
                 c.Strip("_DissolveNoise", "Dissolve is disabled");
 
-            if (!isX)
-                c.Strip("_RimTex", "Rim light only exists on Particles X");
+            if (!isPro)
+                c.Strip("_RimTex", "Rim light only exists on Particles Pro");
             else if (c.Off("_RIMLIGHT_ON", c.Int("_RimLight") == 0))
                 c.Strip("_RimTex", "Rim light is disabled");
         }
@@ -774,24 +794,28 @@ namespace Mochie {
                 c.Strip("_Flipbook", "Flipbook mode is disabled");
             if (c.On("_FLIPBOOK_MODE", flipbookMode == 1))
                 c.Strip("_MainTex", "Flipbook mode is enabled (static texture unused)");
+
+            // Filament LUT (runtime branch)
+            if (c.IsNot("_ShadingModel", 1))
+                c.Strip("_DFG", "Shading model is not Google Filament");
         }
         #endregion
 
         #region Shared Rules
-        private static void StripAreaLit(RuleContext c, string maskProperty) {
+        internal static void StripAreaLit(RuleContext c, string maskProperty) {
             if (!c.Off("_AREALIT_ON", c.Int("_AreaLitToggle") == 0)) return;
             c.Strip(maskProperty, "AreaLit is disabled");
             foreach (string property in AreaLitTextures)
                 c.Strip(property, "AreaLit is disabled");
         }
 
-        private static void StripLTCGI(RuleContext c) {
+        internal static void StripLTCGI(RuleContext c) {
             if (!c.Off("LTCGI", c.Int("_LTCGI") == 0)) return;
             c.Strip("_LTCGI_mat", "LTCGI is disabled");
             c.Strip("_LTCGI_amp", "LTCGI is disabled");
         }
 
-        private static void StripBakeryRNM(RuleContext c) {
+        internal static void StripBakeryRNM(RuleContext c) {
             if (!c.Off("BAKERY_RNM", c.Int("_BakeryMode") != 2)) return;
             c.Strip("_RNM0", "Bakery mode is not RNM");
             c.Strip("_RNM1", "Bakery mode is not RNM");
@@ -800,7 +824,7 @@ namespace Mochie {
         #endregion
 
         #region Rule Context
-        private sealed class RuleContext {
+        internal sealed class RuleContext {
             public readonly Material mat;
             public readonly List<UnusedTextureInfo> results = new List<UnusedTextureInfo>();
             readonly HashSet<string> animProps;
@@ -815,7 +839,7 @@ namespace Mochie {
 
             /// <summary>Adds the texture if it's assigned, not animated and not already listed.</summary>
             public void Strip(string property, string reason) {
-                if (added.Contains(property) || IsAnimated(property) || !mat.HasProperty(property)) return;
+                if (added.Contains(property) || IsAnimated(property) || !HasTextureSlot(property)) return;
                 Texture tex = mat.GetTexture(property);
                 if (tex == null) return;
                 added.Add(property);
@@ -850,7 +874,7 @@ namespace Mochie {
                 return false;
             }
 
-            // Value rules: only used when enabled, since scripts can change these at runtime.
+            // Value rules only run when enabled, since scripts can change these at runtime
             public bool ZeroFloat(string property) => ValueRule(property) && mat.GetFloat(property) == 0f;
 
             public bool ZeroVector3(string property) {
@@ -875,6 +899,14 @@ namespace Mochie {
             }
 
             bool ValueRule(string property) => allowValueRules && mat.HasProperty(property) && !IsAnimated(property);
+
+            HashSet<string> savedTextures;
+
+            bool HasTextureSlot(string property) {
+                if (mat.HasProperty(property)) return true;
+                savedTextures ??= new HashSet<string>(mat.GetTexturePropertyNames(), StringComparer.Ordinal);
+                return savedTextures.Contains(property);
+            }
         }
         #endregion
     }

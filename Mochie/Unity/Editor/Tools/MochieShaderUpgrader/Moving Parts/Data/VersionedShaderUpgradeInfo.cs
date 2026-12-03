@@ -7,19 +7,29 @@ using UnityEngine;
 namespace Mochie.ShaderUpgrader
 {
     /// <summary>
-    /// In-place upgrades for a shader family that shares its properties (e.g. Standard, Standard Lite and Standard Mobile).
-    /// The current version is the default of <see cref="MaterialVersionStamp.PropertyName"/> in the shaders (the package version, bumped every release),
-    /// and a material's version is the stamp in its .mat file. Steps between the two run in order.
-    /// v1.78 is the baseline, so steps start at "1.79". Materials without a stamp predate v1.78 and get every step.
+    /// In-place upgrades for a shader family that shares its properties
     /// </summary>
     public class VersionedShaderUpgradeInfo : ShaderUpgradeInfo
     {
         public string[] ShaderNames { get; private set; }
         public VersionStep[] Steps { get; private set; }
 
-        // Materials upgraded in memory that haven't been written yet. Their disk stamp is still old, so the save guard
-        // would otherwise run the same steps on them a second time.
-        static readonly HashSet<string> UpgradedPendingSave = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static Dictionary<string, VersionStep[]> _stepsByShader;
+
+        // Shaders renamed after their steps shipped, which the shipped registrations can't list
+        static readonly Dictionary<string, string> RenamedShaders = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "Hidden/Mochie/Underwater", "Mochie/Underwater" },
+            { "Hidden/Mochie/Underwater Pro", "Mochie/Underwater Pro" }
+        };
+
+        /// <summary>
+        /// The name <paramref name="shaderName"/> is registered under
+        /// </summary>
+        static string RegisteredName(string shaderName)
+        {
+            return shaderName != null && RenamedShaders.TryGetValue(shaderName, out string registered) ? registered : shaderName;
+        }
 
         public VersionedShaderUpgradeInfo(string[] shaderNames, params VersionStep[] steps)
         {
@@ -27,62 +37,161 @@ namespace Mochie.ShaderUpgrader
             Steps = (steps ?? Array.Empty<VersionStep>()).OrderBy(step => step.ToVersion).ToArray();
         }
 
-        /// <summary>
-        /// Removes <paramref name="assetPath"/> from the upgraded-but-unsaved list
-        /// </summary>
-        /// <returns>True if it was upgraded in memory and is waiting to be saved</returns>
-        public static bool ConsumeUpgradedPendingSave(string assetPath) => UpgradedPendingSave.Remove(assetPath);
-
-        bool TryGetPendingSteps(Material material, out VersionStep[] pendingSteps, out int currentVersion)
+        protected override bool IsValidUpgrade(Material material)
         {
-            pendingSteps = null;
-            currentVersion = 0;
-
-            if(material == null || material.shader == null || Steps.Length == 0 || !ShaderNames.Contains(material.shader.name))
-                return false;
-
-            if(!MaterialVersionStamp.TryGetCurrentVersion(material.shader, out currentVersion))
-                return false;
-
-            // Skip the disk read when every step is past what this shader version knows about
-            int current = currentVersion;
-            if(!Steps.Any(step => step.ToVersion <= current))
-                return false;
-
-            if(UpgradedPendingSave.Contains(AssetDatabase.GetAssetPath(material)))
-                return false;
-
-            if(MaterialVersionStamp.ReadFromDisk(material, out int materialVersion) == MaterialVersionStamp.ReadResult.Unreadable)
-                return false;
-
-            pendingSteps = Steps.Where(step => step.ToVersion > materialVersion && step.ToVersion <= current).ToArray();
-            return pendingSteps.Length > 0;
+            var root = MaterialVariantIndex.GetRoot(material);
+            return root != null && root.shader != null && ShaderNames.Contains(RegisteredName(root.shader.name)) && HasPendingSteps(material);
         }
 
-        protected override bool IsValidUpgrade(Material material) => TryGetPendingSteps(material, out _, out _);
-
-        public override bool RunUpgrade(Material material)
+        public override bool RunUpgrade(Material root, IReadOnlyList<Material> variants)
         {
-            if(!TryGetPendingSteps(material, out var pendingSteps, out int currentVersion))
+            if(root == null || root.shader == null || !ShaderNames.Contains(RegisteredName(root.shader.name)))
+                return false;
+            return RunPendingSteps(root, variants);
+        }
+
+        /// <summary>
+        /// Every registered step for <paramref name="shaderName"/>, oldest first
+        /// </summary>
+        public static VersionStep[] GetSteps(string shaderName)
+        {
+            if(_stepsByShader == null)
+                _stepsByShader = new Dictionary<string, VersionStep[]>(StringComparer.Ordinal);
+
+            if(!_stepsByShader.TryGetValue(shaderName, out var steps))
+            {
+                string registered = RegisteredName(shaderName);
+                steps = MochieShaderMaterialAutoUpgrade.ShaderUpgrades
+                    .OfType<VersionedShaderUpgradeInfo>()
+                    .Where(info => info.ShaderNames.Contains(registered))
+                    .SelectMany(info => info.Steps)
+                    .OrderBy(step => step.ToVersion)
+                    .ToArray();
+                _stepsByShader[shaderName] = steps;
+            }
+            return steps;
+        }
+
+        /// <summary>
+        /// Forgets the steps collected by <see cref="GetSteps"/>
+        /// </summary>
+        internal static void ClearStepCache()
+        {
+            _stepsByShader = null;
+        }
+
+        /// <summary>
+        /// Shader names that share steps with <paramref name="shaderName"/>, including itself
+        /// </summary>
+        public static HashSet<string> GetFamily(string shaderName)
+        {
+            var family = new HashSet<string>(StringComparer.Ordinal) { shaderName };
+            string registered = RegisteredName(shaderName);
+            foreach(var info in MochieShaderMaterialAutoUpgrade.ShaderUpgrades.OfType<VersionedShaderUpgradeInfo>())
+            {
+                if(info.ShaderNames.Contains(registered))
+                    family.UnionWith(info.ShaderNames);
+            }
+            return family;
+        }
+
+        /// <summary>
+        /// Does <paramref name="material"/> have steps it hasn't run yet
+        /// </summary>
+        public static bool HasPendingSteps(Material material)
+        {
+            var root = MaterialVariantIndex.GetRoot(material);
+            if(root == null || root.shader == null)
                 return false;
 
-            Undo.RecordObject(material, "Upgrade Mochie Material");
+            var steps = GetSteps(root.shader.name);
+            if(steps.Length == 0 || !MaterialVersionStamp.TryGetCurrentVersion(root.shader, out int currentVersion))
+                return false;
 
-            // Unity bug workaround: on a freshly loaded material, the first Set of a property its file doesn't have yet (e.g. the target of a rename)
-            // reads back fine but is reset to the shader default on save. Any read beforehand avoids it.
-            material.GetFloat(MaterialVersionStamp.PropertyName);
+            if(!steps.Any(step => step.ToVersion <= currentVersion))
+                return false;
 
-            foreach(var step in pendingSteps)
+            if(!MaterialVersionStamp.TryGetVersion(material, out int materialVersion))
+                return false;
+
+            return steps.Any(step => step.ToVersion > materialVersion && step.ToVersion <= currentVersion);
+        }
+
+        /// <summary>
+        /// Runs the pending steps on <paramref name="root"/> and its <paramref name="variants"/> in lockstep
+        /// </summary>
+        public static bool RunPendingSteps(Material root, IReadOnlyList<Material> variants)
+        {
+            if(root == null || root.shader == null)
+                return false;
+
+            var shader = root.shader;
+            var steps = GetSteps(shader.name);
+            if(steps.Length == 0 || !MaterialVersionStamp.TryGetCurrentVersion(shader, out int currentVersion))
+                return false;
+
+            var members = new List<Material> { root };
+            if(variants != null)
+                members.AddRange(variants.Where(variant => variant != null && variant != root));
+
+            var versions = new Dictionary<Material, int>();
+            foreach(var member in members)
             {
-                // Fresh context per step so each one sees the values the previous step wrote
-                step.Upgrade.RunUpgrade(material, new MaterialContext(material));
+                if(MaterialVersionStamp.TryGetVersion(member, out int version))
+                    versions[member] = version;
             }
 
-            material.SetFloat(MaterialVersionStamp.PropertyName, currentVersion);
+            var pendingSteps = steps.Where(step => step.ToVersion <= currentVersion && versions.Values.Any(version => version < step.ToVersion)).ToArray();
+            if(pendingSteps.Length == 0)
+                return false;
 
-            string assetPath = AssetDatabase.GetAssetPath(material);
-            if(!string.IsNullOrEmpty(assetPath))
-                UpgradedPendingSave.Add(assetPath);
+            members = members.Where(versions.ContainsKey).ToList();
+            var startVersions = new Dictionary<Material, int>(versions);
+
+            foreach(var member in members)
+            {
+                Undo.RecordObject(member, "Upgrade Mochie Material");
+
+                // Unity bug: without a read first, the first Set of a property the .mat file doesn't have yet is lost on save
+                member.GetFloat(MaterialVersionStamp.PropertyName);
+            }
+
+            foreach(var release in pendingSteps.GroupBy(step => step.ToVersion))
+            {
+                var behind = new HashSet<Material>(members.Where(member => versions[member] < release.Key));
+                foreach(var step in release)
+                {
+                    foreach(var member in MaterialContext.CaptureTree(root, members.Where(member => member != root).ToList()))
+                    {
+                        if(behind.Contains(member.Key))
+                            step.Upgrade.RunUpgrade(member.Key, member.Value);
+                    }
+
+                    if(root.shader != shader)
+                    {
+                        foreach(var member in behind)
+                            versions[member] = release.Key;
+
+                        foreach(var member in members)
+                        {
+                            MaterialVariantIndex.SyncWithParent(member);
+                            MochieShaderMaterialAutoUpgrade.ApplyShaderEditorSetup(member, shader);
+                            if(versions[member] > startVersions[member])
+                                MaterialVersionStamp.SetVersion(member, versions[member]);
+                        }
+                        return true;
+                    }
+                }
+
+                foreach(var member in behind)
+                    versions[member] = release.Key;
+            }
+
+            foreach(var member in members)
+            {
+                if(startVersions[member] < currentVersion)
+                    MaterialVersionStamp.SetVersion(member, currentVersion);
+            }
 
             return true;
         }

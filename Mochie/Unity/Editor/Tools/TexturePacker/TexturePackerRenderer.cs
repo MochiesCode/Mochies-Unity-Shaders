@@ -7,8 +7,6 @@ using UnityEditor;
 using Object = UnityEngine.Object;
 
 namespace Mochie {
-    // Renders the Texture Packer window's previews and bakes its textures. Sources are read like the
-    // Pack Textures buttons read them: from the original image files at full resolution.
     class PackerRenderer {
         public const int PreviewSize = 512;
         public const int ThumbnailSize = 128;
@@ -30,10 +28,9 @@ namespace Mochie {
         static readonly int EncodeSRGBID = Shader.PropertyToID("_EncodeSRGB");
         static readonly int ViewID = Shader.PropertyToID("_View");
 
-        // A preview sized copy of a source, holding its stored values
         class PreviewSource {
             public RenderTexture texture;
-            public GraphicsFormat format;   // The loaded source's format, which decides how its channels are read
+            public GraphicsFormat format;
             public Hash128 hash;
         }
 
@@ -73,7 +70,6 @@ namespace Mochie {
             return channel < 3 || includeAlpha;
         }
 
-        // The size of the texture's image file, ignoring Max Size, or the texture's own size when it has no file
         public static Vector2Int GetSourceSize(Texture tex){
             TextureImporter importer = AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(tex)) as TextureImporter;
             if (importer != null && AssetDatabase.IsMainAsset(tex)){
@@ -84,12 +80,10 @@ namespace Mochie {
             return new Vector2Int(tex.width, tex.height);
         }
 
-        // Renders the packed result at preview size, then the view shown in the window and a grayscale thumbnail of each channel
         public void RenderPreview(PackerChannel[] channels, bool includeAlpha, Vector2Int outputSize, int view){
             if (!IsValid)
                 return;
 
-            // The editor compiles shaders asynchronously, and a blit with a shader that isn't ready yet draws nothing
             RenderTexture previous = RenderTexture.active;
             bool allowAsync = ShaderUtil.allowAsyncCompilation;
             ShaderUtil.allowAsyncCompilation = false;
@@ -115,7 +109,6 @@ namespace Mochie {
                     }
                 }
 
-                // Outputs that fit the preview are shown at their own resolution, so their pixels stay sharp
                 Vector2Int size = Fit(outputSize, PreviewSize);
                 bool native = size == outputSize;
                 EnsureTarget(ref packed, size, true);
@@ -140,7 +133,6 @@ namespace Mochie {
             }
         }
 
-        // Packs the channels from their full quality sources into a new texture, which the caller destroys
         public Texture2D Bake(PackerChannel[] channels, bool includeAlpha, Vector2Int size){
             if (!IsValid)
                 throw new InvalidOperationException("the shader Hidden/Mochie/TexturePackerWindow is missing.");
@@ -170,8 +162,6 @@ namespace Mochie {
                     }
                     formats[i] = source.graphicsFormat;
 
-                    // Bilinear sources larger than the output are shrunk first so every texel counts.
-                    // Point sampling reads the nearest texels as they are.
                     if (channels[i].sampling == PackerSampling.Bilinear && (source.width > size.x || source.height > size.y)){
                         if (!shrunk.TryGetValue(tex, out RenderTexture small)){
                             small = Shrink(source, size.x, size.y, loadedSRGB[tex], false);
@@ -211,15 +201,12 @@ namespace Mochie {
             }
         }
 
-        // Writes the texture to path (PNG or TGA by its extension) and imports it ready to use, with the same
-        // settings as the Pack Textures buttons. Import settings changed since the last pack are kept.
         public static Texture2D Save(Texture2D packedTex, string path, bool hasAlpha, bool sRGB){
             bool tga = path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase);
             byte[] bytes = tga ? packedTex.EncodeToTGA() : packedTex.EncodeToPNG();
             bool isNew = !(AssetImporter.GetAtPath(path) is TextureImporter);
             File.WriteAllBytes(FileUtil.GetPhysicalPath(path), bytes);
 
-            // The importer only exists after the first import, so new textures are imported twice
             if (isNew)
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
             TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
@@ -230,7 +217,6 @@ namespace Mochie {
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
-        // Loads the source once and keeps a small copy until the texture's file or import settings change
         PreviewSource GetPreviewSource(Texture tex){
             Hash128 hash = GetHash(tex);
             if (previewSources.TryGetValue(tex, out PreviewSource cached)){
@@ -239,7 +225,6 @@ namespace Mochie {
                 Release(cached.texture);
                 previewSources.Remove(tex);
             }
-            // Don't retry (and log again) every repaint until the texture changes
             if (failedSources.TryGetValue(tex, out Hash128 failedHash) && failedHash == hash)
                 return null;
 
@@ -275,8 +260,6 @@ namespace Mochie {
             }
         }
 
-        // Copies src into a new texture no larger than maxWidth x maxHeight, holding its stored values (sRGB samples
-        // are re-encoded). Each step at most halves the size, so every texel is averaged in like a box filter.
         RenderTexture Shrink(Texture src, int maxWidth, int maxHeight, bool encodeSRGB, bool mips){
             int width = src.width;
             int height = src.height;
@@ -329,8 +312,6 @@ namespace Mochie {
             material.SetVectorArray(LevelsID, levels);
         }
 
-        // Grayscale uses Rec. 709 luma weights on the stored values. Alpha-only and single channel
-        // textures are read from the channel that holds their value, whichever one is asked for.
         static Vector4 GetSelectWeights(GraphicsFormat format, PackerSource source){
             if (source == PackerSource.Grayscale && GraphicsFormatUtility.GetComponentCount(format) >= 3 && !GraphicsFormatUtility.IsAlphaOnlyFormat(format))
                 return new Vector4(0.2126f, 0.7152f, 0.0722f, 0f);
@@ -351,13 +332,11 @@ namespace Mochie {
             return ext == "" || ext == ".png" || ext == ".jpg" || ext == ".jpeg";
         }
 
-        // Changes whenever the texture's file or import settings do
         static Hash128 GetHash(Texture tex){
             string path = AssetDatabase.GetAssetPath(tex);
             return string.IsNullOrEmpty(path) ? new Hash128() : AssetDatabase.GetAssetDependencyHash(path);
         }
 
-        // Scales size down to fit within max on both axes, keeping its aspect ratio
         static Vector2Int Fit(Vector2Int size, int max){
             float scale = Mathf.Min(1f, (float)max / Mathf.Max(size.x, size.y));
             return new Vector2Int(Mathf.Max(1, Mathf.RoundToInt(size.x * scale)), Mathf.Max(1, Mathf.RoundToInt(size.y * scale)));

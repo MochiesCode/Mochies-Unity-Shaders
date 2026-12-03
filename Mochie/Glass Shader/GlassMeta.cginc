@@ -39,15 +39,17 @@ float4 frag_meta (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     if (_TexCoordSpace == 1)
         i.uv.xy = GetWorldCoords(i.worldPos);
     i.uv.xy *= abs(_GlobalTexCoordScale);
+    InitializeStochasticSampling(TRANSFORM_TEX(i.uv, _MainTex));
 
-    float4 baseColor = SampleTexture(_MainTex, TRANSFORM_TEX(i.uv, _MainTex)) * _BaseColorTint;
+    float4 baseColorTex = SampleTexture(_MainTex, TRANSFORM_TEX(i.uv, _MainTex)) * _BaseColorTint;
+    float3 baseColor = baseColorTex.rgb * baseColorTex.a;
     #if defined(_WORKFLOW_PACKED_ON)
         float4 packedMap = SampleTexture(_PackedMap, TRANSFORM_TEX(i.uv, _PackedMap));
         float metallic = packedMap[_MetallicChannel] * _PackedMetallicStrength;
         float roughness = packedMap[_RoughnessChannel] * _PackedRoughnessStrength;
     #else
-        float metallic = SampleTexture(_MetallicMap, TRANSFORM_TEX(i.uv, _MetallicMap)) * _Metallic;
-        float roughness = SampleTexture(_RoughnessMap, TRANSFORM_TEX(i.uv, _RoughnessMap)) * _Roughness;
+        float metallic = SampleTexture(_MetallicMap, sampler_trilinear_repeat_aniso8, TRANSFORM_TEX(i.uv, _MetallicMap)) * _Metallic;
+        float roughness = SampleTexture(_RoughnessMap, sampler_trilinear_repeat_aniso8, TRANSFORM_TEX(i.uv, _RoughnessMap)) * _Roughness;
     #endif
     float3 specularTint = lerp(unity_ColorSpaceDielectricSpec.rgb, 1, metallic);
 

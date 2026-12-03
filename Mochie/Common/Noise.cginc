@@ -467,6 +467,32 @@ float Voronoi2D(float2 v, float time){
     return (F2 + F1) * 0.5;
 }
 
+float3 Voronoi2D3(float2 v, float3 time){
+    float2 n = floor(v);
+    float2 f = frac(v);
+    float3 F1 = 8.0;
+    float3 F2 = 8.0;
+    float3 sinT = sin(time);
+    float3 cosT = cos(time);
+    [unroll]
+    for (int j = -1; j <= 1; j++){
+        [unroll]
+        for (int i = -1; i <= 1; i++){
+            float2 g = float2(i, j);
+            float2 theta = VoronoiHash(n+g) * 6.2831;
+            float2 sinO = sin(theta);
+            float2 cosO = cos(theta);
+            float2 r0 = g - f + (sinT.x * cosO + cosT.x * sinO) * 0.5 + 0.5;
+            float2 r1 = g - f + (sinT.y * cosO + cosT.y * sinO) * 0.5 + 0.5;
+            float2 r2 = g - f + (sinT.z * cosO + cosT.z * sinO) * 0.5 + 0.5;
+            float3 d = 0.5 * float3(dot(r0,r0), dot(r1,r1), dot(r2,r2));
+            F2 = d < F1 ? F1 : min(F2, d);
+            F1 = min(F1, d);
+        }
+    }
+    return (F2 + F1) * 0.5;
+}
+
 // tanoise -> Extremely fast noise that does repeat, but "feels" like
 // perlin noise... Ok, not perlin but smooth noise.  It can be used like
 // perlin noise in many applications. Rewritten to avoid license issues.
@@ -632,7 +658,9 @@ float tanoise4_1d( in float4 x )
 	f = f * f * ( 3.0 - 2.0 * f );
 
 	// Compute a u,v coordinateback in
-	float2 uv = ( p.xy + p.z*tanoiseZOff + p.w*tanoiseWOff ) + f.xy;
+	float2 lattice = p.xy + p.z*tanoiseZOff + p.w*tanoiseWOff;
+	lattice -= floor(lattice * _TANoiseTex_TexelSize.xy) * _TANoiseTex_TexelSize.zw;
+	float2 uv = lattice + f.xy;
 
 	// Uncomment to debug final mnoise matrix.
 	fixed4 r = tex2Dlod( _TANoiseTex, float4( (uv+0.5)*_TANoiseTex_TexelSize, 0.0, 0.0 ) ).rgba;
@@ -654,7 +682,9 @@ float4 tanoise3( in float3 x )
 	f = f * f * ( 3.0 - 2.0 * f );
 
 	// Compute a u,v coordinateback in
-	float2 uv = ( p.xy + p.z*tanoiseZOff ) + f.xy;
+	float2 lattice = p.xy + p.z*tanoiseZOff;
+	lattice -= floor(lattice * _TANoiseTex_TexelSize.xy) * _TANoiseTex_TexelSize.zw;
+	float2 uv = lattice + f.xy;
 
 	// Uncomment to debug final mnoise matrix.
 	fixed4 r = tex2Dlod( _TANoiseTex, float4( (uv+0.5)*_TANoiseTex_TexelSize, 0.0, 0.0 ) );

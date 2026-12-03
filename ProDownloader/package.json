@@ -1,0 +1,16 @@
+{
+  "name": "com.mochie.pro",
+  "displayName": "Mochie Pro",
+  "version": "2.0.0",
+  "unity": "2022.3",
+  "hideInEditor": false,
+  "description": "Mochie Pro, for patrons only. Downloads into your project after you log in with Patreon.",
+  "author": {
+    "name": "Mochie",
+    "url": "https://www.patreon.com/mochieshaders"
+  },
+  "documentationUrl": "https://docs.mochie.ca",
+  "vpmDependencies": {
+    "com.mochie.shaders": ">=2.0.0"
+  }
+}

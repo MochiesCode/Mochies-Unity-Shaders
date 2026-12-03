@@ -28,6 +28,9 @@ ShaderImporter:
   - _CausticsDistortionTex: {fileID: 2800000, guid: 4229641ad60880a4a8e7c5614adf58a3,
       type: 3}
   - _FoamTex: {fileID: 2800000, guid: 6c6c8f6678ed78e4eb543b06dcbc5b8a, type: 3}
+  - _FoamTex2: {fileID: 2800000, guid: 75c161495a7f6654db12a3cd484dab16, type: 3}
+  - _FoamSlopeMap: {fileID: 2800000, guid: 127b9e8010c7d124a98d0874f4e014d7, type: 2}
+  - _FoamSlopeMap2: {fileID: 2800000, guid: f3eca8c2a1f437342bfee358e24018bc, type: 2}
   - _FoamNoiseTex: {fileID: 2800000, guid: dfbb7eeed695dc14d82b08d887041406, type: 3}
   - _RippleMask: {instanceID: 0}
   - _AreaLitMask: {instanceID: 0}
@@ -41,6 +44,12 @@ ShaderImporter:
   - _RNM2: {instanceID: 0}
   - _NoiseTexSSR: {fileID: 2800000, guid: b7359cc7e3e84444b88656ff6c166220, type: 3}
   - _TANoiseTex: {fileID: 2800000, guid: c29b465ac9f3944508dfdf1555925ed5, type: 3}
+  - _DFG: {fileID: 2800000, guid: a10c95bc318a7a444b0ea3229dd64b50, type: 3}
+  - _GodRaysFlipbook: {instanceID: 0}
+  - _NormalMapCaustics0: {fileID: 18700000, guid: 1c4dfc071ed1452d82f09ab3eb2404b6, type: 2}
+  - _NormalMapCaustics1: {fileID: 18700000, guid: be7f1457e5a74a0bb53e78780ac1cf18, type: 2}
+  - _NormalMapFlipbookCaustics: {fileID: 18700000, guid: 23befa52e67e49409ba95d35da8e0efd,
+      type: 2}
   nonModifiableTextures: []
   userData: 
   assetBundleName: 

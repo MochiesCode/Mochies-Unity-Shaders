@@ -2,12 +2,40 @@
 #define STANDARD_INPUT_INCLUDED
 #include "StandardDefines.cginc"
 
-void InitializeDefaultSampler(out float4 defaultSampler, out float4 defaultDetailSampler){
-    defaultSampler = MOCHIE_SAMPLE_TEX2D_SAMPLER(_DefaultSampler, sampler_DefaultSampler, 0) * EPSILON;
-    defaultDetailSampler = 0;
-    #if DETAIL_MASK_NEEDED
-        defaultDetailSampler = MOCHIE_SAMPLE_TEX2D_SAMPLER(_DefaultDetailSampler, sampler_DefaultDetailSampler, 0) * EPSILON;
+void InitializeStochasticSampling(v2f i){
+    #if defined(_STOCHASTIC_ON)
+        #if defined(_PARALLAX_ON)
+            primaryStochastic = GetStochasticSharpData(i.uv0.xy, parallaxDX.xy, parallaxDY.xy, _StochasticSharpness);
+        #else
+            primaryStochastic = GetStochasticSharpData(i.uv0.xy, _StochasticSharpness);
+        #endif
+        #if defined(_EMISSION_ON)
+            #if defined(_PARALLAX_ON)
+                emissionStochastic = GetStochasticSharpData(i.emissionUV, parallaxEmissionDX, parallaxEmissionDY, _StochasticSharpness);
+            #else
+                emissionStochastic = GetStochasticSharpData(i.emissionUV, _StochasticSharpness);
+            #endif
+        #endif
     #endif
+    #if defined(_STOCHASTIC_DETAIL_ON)
+        #if defined(_PARALLAX_ON)
+            detailStochastic = GetStochasticSharpData(i.uv0.zw, parallaxDX.zw, parallaxDY.zw, _DetailStochasticSharpness);
+        #else
+            detailStochastic = GetStochasticSharpData(i.uv0.zw, _DetailStochasticSharpness);
+        #endif
+    #endif
+}
+
+void InitializeDefaultSampler(out float4 defaultSampler, out float4 defaultDetailSampler){
+    defaultSampler = 0;
+    defaultDetailSampler = 0;
+    [branch]
+    if (_ThisValueIsZero != 0){
+        defaultSampler = MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_DefaultSampler, sampler_DefaultSampler, 0, 0) * EPSILON;
+        #if DETAIL_MASK_NEEDED
+            defaultDetailSampler = MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_DefaultDetailSampler, sampler_DefaultDetailSampler, 0, 0) * EPSILON;
+        #endif
+    }
 }
 
 void apply_debug(int index, inout float4 current, float4 value){
@@ -22,7 +50,8 @@ void apply_debug(int index, inout float4 current, float3 value){
 }
 
 void DebugView(v2f i, InputData id, LightingData ld, inout float4 diffuse){
-    if (_MaterialDebugMode == 1 && _DebugFlags != 0){
+    #if defined(_MATERIAL_DEBUG_ON)
+    if (_DebugFlags != 0){
         diffuse = float4(0,0,0,1);
         apply_debug(0, diffuse, float4(id.baseColor.rgb, 1));
         apply_debug(1, diffuse, float4(id.alpha.rrr, 1));
@@ -42,8 +71,9 @@ void DebugView(v2f i, InputData id, LightingData ld, inout float4 diffuse){
         apply_debug(11, diffuse, float4(ld.reflectionCol.rgb, 1));
         apply_debug(12, diffuse, float4(ld.specHighlightCol.rgb, 1));
         apply_debug(13, diffuse, float4(i.color.rgb, 1));
-        apply_debug(14, diffuse, saturate(float4(i.wind.xyz, 1)));
+        apply_debug(14, diffuse, saturate(float4(abs(i.wind.xyz), 1)));
     }
+    #endif
 }
 
 // Unused for now
@@ -68,48 +98,53 @@ void ApplyCustomLUT(inout float3 col){
 }
 #undef COLORS
 
-float3 Filtering(float3 col, float hue, float saturation, float brightness, float contrast, float aces, bool isPost){
-    [branch]
-    if (_Filtering == 1){
-        if ((hue > 0 && hue < 1) || _MonoTint == 1){
-            if (_HueMode == 0)
-                col = HueShift(col, hue, _MonoTint);
-            else
-                col = HueShiftOklab(col, hue, _MonoTint);
+half3 Filtering(half3 col, half hue, half saturation, half brightness, half contrast, half aces, bool isPost){
+    #if !defined(STANDARD_MOBILE) || defined(_FILTERING_ON)
+        [branch]
+        if (_Filtering == 1){
+            if ((hue > 0 && hue < 1) || _MonoTint == 1){
+                if (_HueMode == 0)
+                    col = HueShift(col, hue, _MonoTint);
+                else
+                    col = HueShiftOklab(col, hue, _MonoTint);
+            }
+            col = lerp(dot(col, float3(0.3,0.59,0.11)), col, saturation);
+            #if defined(ADD_PASS)
+                if (isPost)
+                    col *= contrast;
+                else
+                    col = GetContrast(col, contrast);
+            #else
+                col = GetContrast(col, contrast);
+            #endif
+            if (isPost){
+                col = lerp(col, ACES(col), aces);
+                // ApplyCustomLUT(col);
+            }
+            col *= brightness;
         }
-        col = lerp(dot(col, float3(0.3,0.59,0.11)), col, saturation);
-        col = GetContrast(col, contrast);
-        if (isPost){
-            col = lerp(col, ACES(col), aces);
-            // ApplyCustomLUT(col);
-        }
-        col *= brightness;
-    }
+    #endif
     return col;
 }
 
 float2 SelectUVSet(float2 uvs[5], int selection, int swizzle, float3 worldPos, float3 localPos){
-    if (selection < 5){
-        return uvs[selection];
-    }
-    else if (selection == 5) {
-        worldPos *= 0.2;
-        worldPos += 0.5;
-        float2 worldPositions[] = {-worldPos.xy, -worldPos.xz, -worldPos.yz};
-        return worldPositions[swizzle];
-    }
-    else {
-        localPos *= 0.1;
-        localPos += 0.5;
-        float2 localPositions[] = {-localPos.xy, -localPos.xz, -localPos.yz};
-        return localPositions[swizzle];
-    }
-    return 0;
+    float2 uv = uvs[0];
+    uv = selection == 1 ? uvs[1] : uv;
+    uv = selection == 2 ? uvs[2] : uv;
+    uv = selection == 3 ? uvs[3] : uv;
+    uv = selection == 4 ? uvs[4] : uv;
+    float3 pos = selection == 5 ? worldPos * 0.2 + 0.5 : localPos * 0.1 + 0.5;
+    float2 planar = swizzle == 0 ? pos.xy : (swizzle == 1 ? pos.xz : pos.yz);
+    return selection < 5 ? uv : -planar;
 }
 
 float2 SelectAreaLitOcclusionUVSet(float2 uvs[5], float2 lightmapUV, int selection){
-    float2 uvSets[6] = {uvs[0], uvs[1], uvs[2], uvs[3], uvs[4], lightmapUV};
-    return uvSets[selection];
+    float2 uv = selection == 5 ? lightmapUV : uvs[0];
+    uv = selection == 1 ? uvs[1] : uv;
+    uv = selection == 2 ? uvs[2] : uv;
+    uv = selection == 3 ? uvs[3] : uv;
+    uv = selection == 4 ? uvs[4] : uv;
+    return uv;
 }
 
 void InitializeUVs(appdata v, inout v2f o){
@@ -134,17 +169,18 @@ void InitializeUVs(appdata v, inout v2f o){
     #endif
 
     #if defined(_EMISSION_ON)
+        o.emissionUV = ScaleOffsetRotateScrollUV(SelectUVSet(uvs, _UVEmissionSet, _UVEmissionSwizzle, o.worldPos, o.localPos), _EmissionMap_ST.xy, _EmissionMap_ST.zw, _UVEmissionRotation, _UVEmissionScroll);
         o.uv3.xy = ScaleOffsetRotateScrollUV(SelectUVSet(uvs, _UVEmissionMaskSet, _UVEmissionMaskSwizzle, o.worldPos, o.localPos), _EmissionMask_ST.xy, _EmissionMask_ST.zw, _UVEmissionMaskRotation, _UVEmissionMaskScroll);
     #endif
 
-    #if defined(LIGHTMAP_ON) || LTCGI_ENABLED
+    #if defined(LIGHTMAP_ON) || defined(LTCGI)
         o.lightmapUV.xy = v.uv1 * unity_LightmapST.xy + unity_LightmapST.zw;
     #endif
     #if defined(DYNAMICLIGHTMAP_ON)
         o.lightmapUV.zw = v.uv2.xy * unity_DynamicLightmapST.xy + unity_DynamicLightmapST.zw;
     #endif
     
-    #if AREALIT_ENABLED
+    #if defined(_AREALIT_ON)
         o.uv4.xy = SelectAreaLitOcclusionUVSet(uvs, v.uv1 * unity_LightmapST.xy + unity_LightmapST.zw, _AreaLitOcclusionUVSet);
         o.uv4.xy = TRANSFORM_TEX(o.uv4.xy, _AreaLitOcclusion);
     #endif
@@ -160,11 +196,22 @@ void InitializeUVs(appdata v, inout v2f o){
     #endif
 }
 
+bool TriplanarRead(float weight){
+    #if defined(SHADER_API_MOBILE)
+        return true;
+    #else
+        float quad = weight > 0 ? 1 : 0;
+        quad += abs(ddx_fine(quad));
+        quad += abs(ddy_fine(quad));
+        return quad > 0;
+    #endif
+}
+
 float4 triplanar_color(Texture2D tex, SamplerState samp, float4 tilingOffset, float blendFactor = 2)
 {
     float3 surfaceNormal = _TriplanarCoordSpace == 1 ? worldVertexNormal : localVertexNormal;
     float3 worldPos = _TriplanarCoordSpace == 1 ? worldVertexPos : localVertexPos;
-    
+
     float3 blend = pow(abs(surfaceNormal.xyz), blendFactor);
     blend /= dot(blend, float3(1,1,1));
 
@@ -180,10 +227,16 @@ float4 triplanar_color(Texture2D tex, SamplerState samp, float4 tilingOffset, fl
 
     if (surfaceNormal.z > 0)
         uvZ.x *= -1;
-    
-    result += blend.x * tex.Sample(samp, uvX);
-    result += blend.y * tex.Sample(samp, uvY);
-    result += blend.z * tex.Sample(samp, uvZ);
+
+    [branch]
+    if (TriplanarRead(blend.x))
+        result += blend.x * tex.Sample(samp, uvX);
+    [branch]
+    if (TriplanarRead(blend.y))
+        result += blend.y * tex.Sample(samp, uvY);
+    [branch]
+    if (TriplanarRead(blend.z))
+        result += blend.z * tex.Sample(samp, uvZ);
 
     return result;
 }
@@ -209,9 +262,18 @@ float3 triplanar_normal(Texture2D tex, SamplerState samp, float4 tilingOffset, f
     if (surfaceNormal.z > 0)
         uvZ.x *= -1;
 
-    half3 tnormalX = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, samp, uvX), strength);
-    half3 tnormalY = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, samp, uvY), strength);
-    half3 tnormalZ = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, samp, uvZ), strength);
+    half3 tnormalX = 0;
+    half3 tnormalY = 0;
+    half3 tnormalZ = 0;
+    [branch]
+    if (TriplanarRead(blend.x))
+        tnormalX = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, samp, uvX), strength);
+    [branch]
+    if (TriplanarRead(blend.y))
+        tnormalY = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, samp, uvY), strength);
+    [branch]
+    if (TriplanarRead(blend.z))
+        tnormalZ = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, samp, uvZ), strength);
 
     if (surfaceNormal.x < 0)
         tnormalX.x *= -1;
@@ -268,28 +330,92 @@ float4 tex2Dbi(Texture2D tex, float k){
     return (x*w.x + y*w.y) / (w.x + w.y);
 }
 
-float4 SampleTexture(Texture2D tex, float2 uv){
-    float4 texSample = 0;
+half4 SampleTexture(Texture2D tex, float2 uv){
+    half4 texSample = 0;
     #if defined(_STOCHASTIC_ON)
-        texSample = tex2Dstoch(tex, sampler_DefaultSampler, uv);
+        texSample = tex2DstochSharp(tex, sampler_DefaultSampler, primaryStochastic);
     #elif defined(_TRIPLANAR_ON)
         texSample = triplanar_color(tex, sampler_DefaultSampler, _MainTex_ST);
+    #elif defined(_SUPERSAMPLING_ON) && defined(_PARALLAX_ON)
+        texSample = tex2Dsuper(tex, sampler_DefaultSampler, uv, parallaxDX.xy, parallaxDY.xy);
     #elif defined(_SUPERSAMPLING_ON)
         texSample = tex2Dsuper(tex, sampler_DefaultSampler, uv);
+    #elif defined(_PARALLAX_ON)
+        texSample = MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(tex, sampler_DefaultSampler, uv, parallaxDX.xy, parallaxDY.xy);
     #else
         texSample = MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, sampler_DefaultSampler, uv);
     #endif
     return texSample;
 }
 
-float4 SampleDetailTexture(Texture2D tex, float2 uv){
-    float4 texSample = 0;
-    #if defined(_STOCHASTIC_DETAIL_ON) || (defined(STANDARD_LITE) && defined(_STOCHASTIC_ON))
-        texSample = tex2Dstoch(tex, sampler_DefaultDetailSampler, uv);
-    #elif defined(_TRIPLANAR_DETAIL_ON) || (defined(STANDARD_LITE) && defined(_TRIPLANAR_ON))
+float ApplyParallaxHeight(inout v2f i, float3 viewDir, bool isFrontFace){
+    float rayDistance = 0;
+    #if defined(_PARALLAX_ON)
+        float4 uvDX = ddx(i.uv0);
+        float4 uvDY = ddy(i.uv0);
+        #if defined(_EMISSION_ON)
+            float2 emissionDX = ddx(i.emissionUV);
+            float2 emissionDY = ddy(i.emissionUV);
+        #endif
+        float2 rayPixels;
+        float rayLength;
+        float2 ray = GetParallaxRay(ddx(i.worldPos), ddy(i.worldPos), i.normal, viewDir, uvDX.xy, uvDY.xy, rayPixels, rayLength);
+        float strength = 0;
+        [branch]
+        if (isFrontFace){
+            float mask = MOCHIE_SAMPLE_TEX2D_SAMPLER(_HeightMask, sampler_DefaultSampler, i.uv1.zw)[_HeightMaskChannel];
+            strength = _HeightStrength * mask * GetParallaxFalloff(_HeightFalloff, i.worldPos, _HeightMinRange, _HeightMaxRange);
+        }
+        #if WETNESS_ENABLED
+            parallaxFlatten = _WetnessNormalsToggle == 1 ? wetness.y * _WetnessNormals : 0;
+            #if defined(_WORKFLOW_PACKED_ON)
+                parallaxFlatHeight = dot(_PackedMap.SampleLevel(sampler_DefaultSampler, 0, 16), GetParallaxChannelMask(_HeightChannel)) + _HeightOffset;
+            #else
+                parallaxFlatHeight = _HeightMap.SampleLevel(sampler_DefaultSampler, 0, 16).g + _HeightOffset;
+            #endif
+        #endif
+        #if defined(_WORKFLOW_PACKED_ON)
+            parallaxOffset = GetParallaxOcclusionOffset(_PackedMap, sampler_DefaultSampler, _HeightChannel, i.uv0.xy, uvDX.xy, uvDY.xy, ray, rayPixels, _PackedMap_TexelSize.zw, strength, _HeightOffset, _HeightSteps, _HeightRefineSteps, finalSurfaceHeight);
+        #else
+            parallaxOffset = GetParallaxOcclusionOffset(_HeightMap, sampler_DefaultSampler, 1, i.uv0.xy, uvDX.xy, uvDY.xy, ray, rayPixels, _HeightMap_TexelSize.zw, strength, _HeightOffset, _HeightSteps, _HeightRefineSteps, finalSurfaceHeight);
+        #endif
+
+        float2 mainTiling = abs(_MainTex_ST.xy) > 0.0001 ? _MainTex_ST.xy : 0.0001;
+        i.uv0.xy += parallaxOffset;
+        i.uv0.zw += parallaxOffset * (_DetailMainTex_ST.xy / mainTiling);
+        i.uv1.xy += parallaxOffset * (_DetailMask_ST.xy / mainTiling);
+        i.uv3.xy += parallaxOffset * (_EmissionMask_ST.xy / mainTiling);
+        i.uv4.xy += parallaxOffset * (_AreaLitOcclusion_ST.xy / mainTiling);
+        i.uv4.zw += parallaxOffset * (_AlphaMask_ST.xy / mainTiling);
+        i.uv5.xy += parallaxOffset * (_PuddleTexture_ST.xy / mainTiling) * lerp(_PuddleHeightStrength, 1, _PuddleUseHeightMap);
+        if (_ApplyHeightOffset == 1){
+            i.lightmapUV.xy += parallaxOffset * (unity_LightmapST.xy / mainTiling) * 0.5;
+            i.lightmapUV.zw += parallaxOffset * (unity_DynamicLightmapST.xy / mainTiling) * 0.5;
+        }
+        parallaxDX = GetParallaxDerivative(ddx(i.uv0), uvDX);
+        parallaxDY = GetParallaxDerivative(ddy(i.uv0), uvDY);
+        #if defined(_EMISSION_ON)
+            i.emissionUV += parallaxOffset * (_EmissionMap_ST.xy / mainTiling);
+            parallaxEmissionDX = GetParallaxDerivative(ddx(i.emissionUV), emissionDX);
+            parallaxEmissionDY = GetParallaxDerivative(ddy(i.emissionUV), emissionDY);
+        #endif
+        rayDistance = (1 - finalSurfaceHeight) * strength * rayLength;
+    #endif
+    return rayDistance;
+}
+
+half4 SampleDetailTexture(Texture2D tex, float2 uv){
+    half4 texSample = 0;
+    #if defined(_STOCHASTIC_DETAIL_ON)
+        texSample = tex2DstochSharp(tex, sampler_DefaultDetailSampler, detailStochastic);
+    #elif defined(_TRIPLANAR_DETAIL_ON)
         texSample = triplanar_color(tex, sampler_DefaultDetailSampler, _DetailMainTex_ST);
-    #elif defined(_SUPERSAMPLING_DETAIL_ON) || (defined(STANDARD_LITE) && defined(_SUPERSAMPLING_ON))
+    #elif defined(_SUPERSAMPLING_DETAIL_ON) && defined(_PARALLAX_ON)
+        texSample = tex2Dsuper(tex, sampler_DefaultDetailSampler, uv, parallaxDX.zw, parallaxDY.zw);
+    #elif defined(_SUPERSAMPLING_DETAIL_ON)
         texSample = tex2Dsuper(tex, sampler_DefaultDetailSampler, uv);
+    #elif defined(_PARALLAX_ON)
+        texSample = MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(tex, sampler_DefaultDetailSampler, uv, parallaxDX.zw, parallaxDY.zw);
     #else
         texSample = MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, sampler_DefaultDetailSampler, uv);
     #endif
@@ -317,8 +443,8 @@ float CutoutAlpha(float alpha, float2 uv){
     return cleanAlpha;
 }
 
-float4 SampleBaseColor(float2 uv, float2 alphaUV, float vertAlpha){
-    float4 baseColor = SampleTexture(_MainTex, uv) * _Color;
+half4 SampleBaseColor(float2 uv, float2 alphaUV, half vertAlpha){
+    half4 baseColor = SampleTexture(_MainTex, uv) * _Color;
     #if !defined(STANDARD_MOBILE)
         if (_AlphaSource == 1)
             baseColor.a = MOCHIE_SAMPLE_TEX2D_SAMPLER(_AlphaMask, sampler_DefaultSampler, alphaUV)[_AlphaMaskChannel] * _AlphaMaskOpacity;
@@ -332,39 +458,40 @@ float4 SampleBaseColor(float2 uv, float2 alphaUV, float vertAlpha){
     return baseColor;
 }
 
-float4 SampleDetailBaseColor(float2 uv){
-    float4 detailBaseColor = SampleDetailTexture(_DetailMainTex, uv) * _DetailColor;
+half4 SampleDetailBaseColor(float2 uv){
+    half4 detailBaseColor = SampleDetailTexture(_DetailMainTex, uv) * _DetailColor;
     detailBaseColor.rgb = Filtering(detailBaseColor.rgb, _HueDet, _SaturationDet, _BrightnessDet, _ContrastDet, 0, false);
     return detailBaseColor;
 }
 
-float3 SampleNormalMap(float2 uv){
+half3 SampleNormalMap(float2 uv){
     return UnpackScaleNormal(SampleTexture(_NormalMap, uv), _NormalStrength);
 }
 
-float3 SampleDetailNormalMap(float2 uv, float mask){
+half3 SampleDetailNormalMap(float2 uv, half mask){
     return UnpackScaleNormal(SampleDetailTexture(_DetailNormalMap, uv), _DetailNormalStrength * mask);
 }
 
-float4 SamplePackedMap(float2 uv){
+half4 SamplePackedMap(float2 uv){
     return SampleTexture(_PackedMap, uv);
 }
 
-float4 SampleDetailPackedMap(float2 uv){
+half4 SampleDetailPackedMap(float2 uv){
     return SampleDetailTexture(_DetailPackedMap, uv);
 }
 
 float4 SampleSpecularMap(float2 uv){
-    float4 spec = _SpecCol;
+    float4 spec = float4(_SpecCol.rgb, 1);
     [branch]
     if (_SampleSpecular == 1){
-        spec = SampleTexture(_SpecGlossMap, uv) * _SpecCol;
+        spec = SampleTexture(_SpecGlossMap, uv);
+        spec.rgb *= _SpecTint.rgb;
     }
     return spec;
 }
 
-float4 SampleMetallicMap(float2 uv){
-    float4 metallic = _MetallicStrength;
+half4 SampleMetallicMap(float2 uv){
+    half4 metallic = _MetallicStrength;
     [branch]
     if (_SampleMetallic == 1){
         metallic = SampleTexture(_MetallicMap, uv) * _MetallicStrength;
@@ -372,12 +499,12 @@ float4 SampleMetallicMap(float2 uv){
     return metallic;
 }
 
-float4 SampleDetailMetallicMap(float2 uv){
+half4 SampleDetailMetallicMap(float2 uv){
     return SampleDetailTexture(_DetailMetallicMap, uv);
 }
 
-float4 SampleRoughnessMap(float2 uv){
-    float4 roughness = _RoughnessStrength;
+half4 SampleRoughnessMap(float2 uv){
+    half4 roughness = _RoughnessStrength;
     [branch]
     if (_SampleRoughness == 1){
         roughness = SampleTexture(_RoughnessMap, uv) * _RoughnessStrength;
@@ -385,12 +512,12 @@ float4 SampleRoughnessMap(float2 uv){
     return roughness;
 }
 
-float4 SampleDetailRoughnessMap(float2 uv){
+half4 SampleDetailRoughnessMap(float2 uv){
     return SampleDetailTexture(_DetailRoughnessMap, uv);
 }
 
-float4 SampleOcclusionMap(float2 uv){
-    float4 occlusion = 1;
+half4 SampleOcclusionMap(float2 uv){
+    half4 occlusion = 1;
     [branch]
     if (_SampleOcclusion == 1){
         occlusion = lerp(1, SampleTexture(_OcclusionMap, uv), _OcclusionStrength);
@@ -398,43 +525,57 @@ float4 SampleOcclusionMap(float2 uv){
     return occlusion;
 }
 
-float4 SampleDetailOcclusionMap(float2 uv){
+half4 SampleDetailOcclusionMap(float2 uv){
     return SampleDetailTexture(_DetailOcclusionMap, uv);
 }
 
-float4 SampleEmissionMap(float2 uv){
-    float4 emissionMap = SampleTexture(_EmissionMap, uv) * pow(_EmissionColor, 2.2) * _EmissionStrength;
+#if defined(_EMISSION_ON)
+half4 SampleEmissionTexture(float2 uv){
+    half4 texSample = 0;
+    #if defined(_STOCHASTIC_ON)
+        texSample = tex2DstochSharp(_EmissionMap, sampler_DefaultSampler, emissionStochastic);
+    #elif defined(_TRIPLANAR_ON)
+        texSample = triplanar_color(_EmissionMap, sampler_DefaultSampler, _EmissionMap_ST);
+    #elif defined(_SUPERSAMPLING_ON) && defined(_PARALLAX_ON)
+        texSample = tex2Dsuper(_EmissionMap, sampler_DefaultSampler, uv, parallaxEmissionDX, parallaxEmissionDY);
+    #elif defined(_SUPERSAMPLING_ON)
+        texSample = tex2Dsuper(_EmissionMap, sampler_DefaultSampler, uv);
+    #elif defined(_PARALLAX_ON)
+        texSample = MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(_EmissionMap, sampler_DefaultSampler, uv, parallaxEmissionDX, parallaxEmissionDY);
+    #else
+        texSample = MOCHIE_SAMPLE_TEX2D_SAMPLER(_EmissionMap, sampler_DefaultSampler, uv);
+    #endif
+    return texSample;
+}
+
+half4 SampleEmissionMap(float2 uv){
+    half4 emissionMap = SampleEmissionTexture(uv) * pow(_EmissionColor, 2.2) * _EmissionStrength;
     emissionMap.rgb = Filtering(emissionMap.rgb, _HueEmiss, _SaturationEmiss, _BrightnessEmiss, _ContrastEmiss, 0, false);
     return emissionMap;
 }
 
-float4 GetEmission(v2f i){
-    float4 emissTex = SampleEmissionMap(i.uv0.xy);
+half4 GetEmission(v2f i){
+    half4 emissTex = SampleEmissionMap(i.emissionUV);
     #if !defined(STANDARD_MOBILE)
         emissTex *= GetWave(_EmissionPulseWave, _EmissionPulseSpeed, _EmissionPulseStrength);
         emissTex *= MOCHIE_SAMPLE_TEX2D_SAMPLER(_EmissionMask, sampler_DefaultSampler, i.uv3.xy)[_EmissionMaskChannel];
     #endif
 
     #if defined(META_PASS)
-        #if defined(_AUDIOLINK_ON) && defined(_AUDIOLINK_META_ON)
-            audioLinkData al = (audioLinkData)0;
-            InitializeAudioLink(al);
-            float alMult = GetAudioLinkBand(al, _AudioLinkEmission);
-            alMult = Remap(alMult, 0, 1, _AudioLinkMin, _AudioLinkMax);
-            emissTex *= lerp(1, alMult, _AudioLinkEmissionStrength * al.textureExists);
+        #if !defined(STANDARD_MOBILE) || (defined(_AUDIOLINK_ON) && defined(_AUDIOLINK_META_ON))
+            [branch]
+            if (_AudioLinkEmission > 0 && _AudioLinkEmissionMeta > 0)
+                emissTex *= GetAudioLinkEmission();
         #endif
-    #else
-        #if defined(_AUDIOLINK_ON)
-            audioLinkData al = (audioLinkData)0;
-            InitializeAudioLink(al);
-            float alMult = GetAudioLinkBand(al, _AudioLinkEmission);
-            alMult = Remap(alMult, 0, 1, _AudioLinkMin, _AudioLinkMax);
-            emissTex *= lerp(1, alMult, _AudioLinkEmissionStrength * al.textureExists);
-        #endif
+    #elif AUDIOLINK_ENABLED
+        [branch]
+        if (_AudioLinkEmission > 0)
+            emissTex *= GetAudioLinkEmission();
     #endif
 
     return emissTex;
 }
+#endif
 
 float3 project(float3 a, float3 b)
 {
@@ -485,19 +626,19 @@ float3x3 calculate_planar_tbn(float3x3 tangentToWorld, bool localSpace, int swiz
 void CalculateNormals(v2f i, inout InputData id, float3x3 tangentToWorld, float detailMask){
 
     id.vNormal = i.normal;
-    id.tsNormal = id.vNormal;
+    id.tsNormal = half3(0,0,1);
 
     _NormalStrength *= 1-id.puddleMask;
     _DetailNormalStrength *= 1-id.puddleMask;
 
-    float3 tsNormalBase;
-    float3 tsNormalDetail;
+    half3 tsNormalBase;
+    half3 tsNormalDetail;
 
     float3x3 tbnDetail = tangentToWorld;
 
     // this should be skipped if we're using triplanar sampling – the _UVMainSet property isn't even shown in
     // the inspector when using this sampling mode
-    #if !defined(_TRIPLANAR_DETAIL_ON) && !(defined(STANDARD_LITE) && defined(_TRIPLANAR_ON))
+    #if !defined(_TRIPLANAR_DETAIL_ON)
     if (_UVDetailSet == 5 || _UVDetailSet == 6)
     {
         tbnDetail = calculate_planar_tbn(tangentToWorld, _UVDetailSet == 6, _UVDetailSwizzle);
@@ -513,16 +654,20 @@ void CalculateNormals(v2f i, inout InputData id, float3x3 tangentToWorld, float 
     }
     #endif
 
-    #if defined(_NORMALMAP_ON)
-        #if defined(_TRIPLANAR_ON)
-            tsNormalBase = mul(triplanar_normal(_NormalMap, sampler_DefaultSampler, _MainTex_ST, _NormalStrength), transpose(tangentToWorld));
-        #else
-            tsNormalBase = SampleNormalMap(i.uv0.xy);
-        #endif
+    #if NORMALMAP_ENABLED
+        tsNormalBase = half3(0,0,1);
+        [branch]
+        if (_SampleNormal == 1){
+            #if defined(_TRIPLANAR_ON)
+                tsNormalBase = mul(triplanar_normal(_NormalMap, sampler_DefaultSampler, _MainTex_ST, _NormalStrength), transpose(tangentToWorld));
+            #else
+                tsNormalBase = SampleNormalMap(i.uv0.xy);
+            #endif
+        }
     #endif
     
     #if defined(_DETAIL_NORMAL_ON)
-        #if defined(_TRIPLANAR_DETAIL_ON) || (defined(STANDARD_LITE) && defined(_TRIPLANAR_ON))
+        #if defined(_TRIPLANAR_DETAIL_ON)
             // even though this is the detail texture, we need to have all of our normals in the same tangent space – so, use tangentToWorld here
             tsNormalDetail = mul(triplanar_normal(_DetailNormalMap, sampler_DefaultDetailSampler, _DetailMainTex_ST, _DetailNormalStrength * detailMask), transpose(tangentToWorld));
         #else
@@ -545,42 +690,55 @@ void CalculateNormals(v2f i, inout InputData id, float3x3 tangentToWorld, float 
         #endif
     #endif
     
-    #if defined(_NORMALMAP_ON) && !defined(_DETAIL_NORMAL_ON)
+    #if NORMALMAP_ENABLED && !defined(_DETAIL_NORMAL_ON)
         id.tsNormal = tsNormalBase;
-    #elif !defined(_NORMALMAP_ON) && defined(_DETAIL_NORMAL_ON)
+    #elif !NORMALMAP_ENABLED && defined(_DETAIL_NORMAL_ON)
         id.tsNormal = tsNormalDetail;
-    #elif defined(_NORMALMAP_ON) && defined(_DETAIL_NORMAL_ON)
-        float3 blendedNormal0 = BlendNormals(tsNormalBase, tsNormalDetail);
-        float3 blendedNormal1 = lerp(tsNormalBase, tsNormalDetail, detailMask);
-        id.tsNormal = lerp(blendedNormal0, blendedNormal1, _DetailMaskMode);
+    #elif NORMALMAP_ENABLED && defined(_DETAIL_NORMAL_ON)
+        half3 blendedNormal0 = BlendNormals(tsNormalBase, tsNormalDetail);
+        half3 blendedNormal1 = lerp(tsNormalBase, tsNormalDetail, detailMask);
+        id.tsNormal = _SampleNormal == 1 ? lerp(blendedNormal0, blendedNormal1, _DetailMaskMode) : tsNormalDetail;
     #endif
 
     ApplyRainNormal(i, id);
 
-    #if defined(_NORMALMAP_ON) || defined(_DETAIL_NORMAL_ON) || RAIN_ENABLED
+    #if NORMALMAP_ENABLED || defined(_DETAIL_NORMAL_ON) || RAIN_ENABLED
         id.normal = Unity_SafeNormalize(mul(id.tsNormal, tangentToWorld));
     #else
         id.normal = id.vNormal;
     #endif
 }
 
-void ApplyGSAA(float3 normal, inout float4 roughness){
-    if (_GSAAToggle == 1){
-        float3 normalDDX = ddx(normal);
-        float3 normalDDY = ddy(normal); 
-        float dotX = dot(normalDDX, normalDDX);
-        float dotY = dot(normalDDY, normalDDY);
-        float base = saturate(max(dotX, dotY));
-        roughness = max(roughness, pow(base, 0.333)*_GSAAStrength);
-    }
+void ApplyGSAA(float3 normal, inout half4 roughness){
+    #if !defined(STANDARD_MOBILE) || defined(_GSAA_ON)
+        if (_GSAAToggle == 1){
+            float3 normalDDX = ddx(normal);
+            float3 normalDDY = ddy(normal);
+            float dotX = dot(normalDDX, normalDDX);
+            float dotY = dot(normalDDY, normalDDY);
+            float base = saturate(max(dotX, dotY));
+            roughness = max(roughness, pow(base, 0.333)*_GSAAStrength);
+        }
+    #endif
 }
+
+#if WETNESS_ENABLED
+void ApplyStandardWetness(inout InputData id){
+    float4 parts = GetWetnessParts(_WetnessDarkening, _WetnessRoughnessToggle, _WetnessRoughness, _WetnessOcclusionToggle, _WetnessOcclusion, _WetnessNormalsToggle, _WetnessNormals);
+    float roughness = id.roughness.x;
+    ApplyWetness(wetness, parts, id.metallic.x, id.baseColor.rgb, roughness);
+    id.roughness = roughness;
+    id.normal = normalize(lerp(id.normal, id.vNormal, wetness.y * parts.w));
+    id.occlusion = lerp(id.occlusion, 1, wetness.y * parts.z);
+}
+#endif
 
 void InitializeInputData(v2f i, inout InputData id, float3x3 tangentToWorld, bool isFrontFace){
 
     id.facingAngle = abs(dot(i.normal, float3(0,1,0)));
     id.isFrontFace = isFrontFace;
 
-    float detailMask = 1;
+    half detailMask = 1;
     #if DETAIL_MASK_NEEDED
         detailMask = MOCHIE_SAMPLE_TEX2D_SAMPLER(_DetailMask, sampler_DefaultSampler, i.uv1.xy)[_DetailMaskChannel];
     #endif
@@ -592,8 +750,8 @@ void InitializeInputData(v2f i, inout InputData id, float3x3 tangentToWorld, boo
         id.alpha = 1;
     #endif
     #if defined(_DETAIL_MAINTEX_ON)
-        float4 detailBaseColor = SampleDetailBaseColor(i.uv0.zw);
-        float3 blendedBaseColor = BlendColorsAlpha(id.baseColor, detailBaseColor, _DetailMainTexBlend, detailBaseColor.a);
+        half4 detailBaseColor = SampleDetailBaseColor(i.uv0.zw);
+        half3 blendedBaseColor = BlendColorsAlpha(id.baseColor, detailBaseColor, _DetailMainTexBlend, detailBaseColor.a);
         blendedBaseColor = lerp(blendedBaseColor, detailBaseColor, _DetailMaskMode);
         id.baseColor.rgb = lerp(id.baseColor, blendedBaseColor, _DetailMainTexStrength * detailMask);
     #endif
@@ -607,7 +765,7 @@ void InitializeInputData(v2f i, inout InputData id, float3x3 tangentToWorld, boo
     CalculateNormals(i, id, tangentToWorld, detailMask);
     
     #if defined(_WORKFLOW_PACKED_ON)
-        float4 packedMap = SamplePackedMap(i.uv0.xy);
+        half4 packedMap = SamplePackedMap(i.uv0.xy);
         id.metallic = packedMap[_MetallicChannel] * _PackedMetallicStrength;
         id.roughness = packedMap[_RoughnessChannel] * _PackedRoughnessStrength;
         id.occlusion = lerp(1, packedMap[_OcclusionChannel], _PackedOcclusionStrength);
@@ -625,17 +783,16 @@ void InitializeInputData(v2f i, inout InputData id, float3x3 tangentToWorld, boo
         id.occlusion = SampleOcclusionMap(i.uv0.xy).g;
     #endif
 
-    float blendedMetallic, blendedRoughness, blendedOcclusion;
+    half blendedMetallic, blendedRoughness, blendedOcclusion;
     blendedMetallic = blendedRoughness = blendedOcclusion = 0;
     #if defined(_WORKFLOW_DETAIL_PACKED_ON)
-        float4 detailPackedMap = SampleDetailPackedMap(i.uv0.zw);
+        half4 detailPackedMap = SampleDetailPackedMap(i.uv0.zw);
         if (_DetailMaskMode == 1){
             blendedMetallic = detailPackedMap[_DetailMetallicChannel];
             blendedRoughness = detailPackedMap[_DetailRoughnessChannel];
             blendedOcclusion = detailPackedMap[_DetailOcclusionChannel];
         }
         else {
-            // The Alpha blend mode uses the packed map's alpha for every channel
             blendedMetallic = BlendScalarsAlpha(id.metallic, detailPackedMap[_DetailMetallicChannel], _DetailMetallicBlend, detailPackedMap.a);
             blendedRoughness = BlendScalarsAlpha(id.roughness, detailPackedMap[_DetailRoughnessChannel], _DetailRoughnessBlend, detailPackedMap.a);
             blendedOcclusion = BlendScalarsAlpha(id.occlusion, detailPackedMap[_DetailOcclusionChannel], _DetailOcclusionBlend, detailPackedMap.a);
@@ -645,19 +802,19 @@ void InitializeInputData(v2f i, inout InputData id, float3x3 tangentToWorld, boo
         id.occlusion = lerp(id.occlusion, saturate(blendedOcclusion), _DetailOcclusionStrength * detailMask);
     #else
         #if defined(_DETAIL_METALLIC_ON)
-            float4 detailMetallic = SampleDetailMetallicMap(i.uv0.zw);
+            half4 detailMetallic = SampleDetailMetallicMap(i.uv0.zw);
             blendedMetallic = BlendScalarsAlpha(id.metallic, detailMetallic, _DetailMetallicBlend, detailMetallic.a);
             blendedMetallic = lerp(blendedMetallic, detailMetallic, _DetailMaskMode);
             id.metallic = lerp(id.metallic, saturate(blendedMetallic), _DetailMetallicStrength * detailMask);
         #endif
         #if defined(_DETAIL_ROUGHNESS_ON)
-            float4 detailRoughness = SampleDetailRoughnessMap(i.uv0.zw);
+            half4 detailRoughness = SampleDetailRoughnessMap(i.uv0.zw);
             blendedRoughness = BlendScalarsAlpha(id.roughness, detailRoughness, _DetailRoughnessBlend, detailRoughness.a);
             blendedRoughness = lerp(blendedRoughness, detailRoughness, _DetailMaskMode);
             id.roughness = lerp(id.roughness, blendedRoughness, _DetailRoughnessStrength * detailMask);
         #endif
         #if defined(_DETAIL_OCCLUSION_ON)
-            float4 detailOcclusion = SampleDetailOcclusionMap(i.uv0.zw);
+            half4 detailOcclusion = SampleDetailOcclusionMap(i.uv0.zw);
             blendedOcclusion = BlendScalarsAlpha(id.occlusion, detailOcclusion, _DetailOcclusionBlend, detailOcclusion.a);
             blendedOcclusion = lerp(blendedOcclusion, detailOcclusion, _DetailMaskMode);
             id.occlusion = lerp(id.occlusion, saturate(blendedOcclusion), _DetailOcclusionStrength * detailMask);
@@ -668,6 +825,10 @@ void InitializeInputData(v2f i, inout InputData id, float3x3 tangentToWorld, boo
 
     #if !defined(STANDARD_MOBILE)
         ApplyPuddles(i, id);
+    #endif
+
+    #if WETNESS_ENABLED
+        ApplyStandardWetness(id);
     #endif
 
     id.diffuse = id.baseColor;

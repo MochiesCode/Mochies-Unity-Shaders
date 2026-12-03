@@ -6,6 +6,7 @@ ShaderImporter:
   - _MainTex: {fileID: 10300, guid: 0000000000000000f000000000000000, type: 0}
   - _SecondTex: {instanceID: 0}
   - _NormalMap: {fileID: 2800000, guid: 89819f8cb0b9e5d418f6e90ca96ac9c3, type: 3}
+  - _DFG: {fileID: 2800000, guid: a10c95bc318a7a444b0ea3229dd64b50, type: 3}
   nonModifiableTextures: []
   userData: 
   assetBundleName: 

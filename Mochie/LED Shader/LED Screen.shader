@@ -2,99 +2,142 @@
 
 Shader "Mochie/LED Screen" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 17800
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20000
+        [Enum(Unity Standard,0, Google Filament,1)]_ShadingModel("Shading Model", Int) = 0
+        [Enum(Opaque,0, Transparent,1)]_BlendMode("Blending Mode", Int) = 0
+        [Enum(Unity,0, VRChat,1, AudioLink,2)]_TimeSource("Time Source", Int) = 0
+
         [ToggleUI]_FlipbookMode("Flipbook Mode", Int) = 0
         _FPS("FPS", Float) = 24
         _MainTex("Emission", 2D) = "black" {}
         _Color("Color", Color) = (1,1,1,1)
-        _Flipbook("Flippbook", 2DArray) = "black" {}
+        _Flipbook("Flipbook", 2DArray) = "black" {}
         _UVScroll("UV Scrolling", Vector) = (0,0,0,0)
-        _RGBSubPixelTex ("RGBSubPixelTex", 2D) = "white" {}
-        _SpecGlossMap("Roughness Map", 2D) = "white" {}
-        _Glossiness ("Roughness", Range(0,1)) = 0.035
+        _EmissionIntensity("Screen Intensity", Float) = 1
         _LightmapEmissionScale("Lightmap Emission Scale", Float) = 1
-        _EmissionIntensity ("Screen Intensity", Float) = 1
-        _BoostAmount("Boost Threshold", Float) = 1
-        _BoostThreshold("Boost Treshold", Range(0,1)) = 0
+        _BoostAmount("Boost Multiplier", Float) = 1
+        _BoostThreshold("Boost Threshold", Range(0,1)) = 0
         [ToggleUI]_IsAVProInput("Fix for AVPro", Int) = 0
+
+        _RGBSubPixelTex("RGB Matrix Texture", 2D) = "white" {}
         [ToggleUI]_Backlight("Backlit Panel", Int) = 0
+
+        _SpecGlossMap("Roughness Map", 2D) = "white" {}
+        _Glossiness("Roughness", Range(0,1)) = 1
+        _MetallicGlossMap("Metallic Map", 2D) = "white" {}
+        _Metallic("Metallic", Range(0,1)) = 0
+        [ToggleUI]_SpecularHighlightsToggle("Specular Highlights", Int) = 1
+        _SpecularHighlightStrength("Specular Strength", Float) = 1
+        [ToggleUI]_ReflectionsToggle("Reflections", Int) = 1
+        _ReflectionStrength("Reflection Strength", Float) = 1
+
+        [Enum(UnityEngine.Rendering.CullMode)]_Culling("Culling", Int) = 2
         [Enum(Off,0, On,1)]_ZWrite("ZWrite", Int) = 1
-        [HideInInspector]_texcoord2( "", 2D ) = "white" {}
+        _QueueOffset("Render Queue Offset", Int) = 0
+        [HideInInspector]_SrcBlend("Src Blend", Int) = 1
+        [HideInInspector]_DstBlend("Dst Blend", Int) = 0
+        [HideInInspector]_ColorMask("Color Mask", Int) = 15
+        [HideInInspector]_texcoord2("", 2D) = "white" {}
+        [HideInInspector]_DFG("LUT for Filament SM", 2D) = "white" {}
     }
     SubShader {
-
-        Tags { 
-            "RenderType"="Opaque" 
+        Tags {
+            "RenderType"="Opaque"
             "Queue"="Geometry"
         }
 
-        CGPROGRAM
-        #pragma surface surf Standard fullforwardshadows
-        #pragma target 5.0
-        #pragma shader_feature_local _SPECGLOSSMAP
-        #pragma shader_feature _EMISSION
-        #pragma shader_feature_local _FLIPBOOK_MODE
-        #include "../Common/Utilities.cginc"
-        
-        #ifdef _FLIPBOOK_MODE
-            UNITY_DECLARE_TEX2DARRAY(_Flipbook);
-            float _FPS;
-        #endif
+        Pass {
+            Name "ForwardBase"
+            Tags {"LightMode"="ForwardBase"}
+            Blend [_SrcBlend] [_DstBlend]
+            ZWrite [_ZWrite]
+            ColorMask [_ColorMask]
+            Cull [_Culling]
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 5.0
+            #pragma shader_feature_local _ALPHAPREMULTIPLY_ON
+            #pragma shader_feature_local _FLIPBOOK_MODE
+            #pragma shader_feature_local _SPECGLOSSMAP
+            #pragma shader_feature_local _METALLICGLOSSMAP
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
+            #pragma shader_feature _EMISSION
+            #pragma multi_compile_instancing
+            #pragma instancing_options lodfade
+            #pragma multi_compile_fog
+            #pragma multi_compile_fwdbase
+            #pragma skip_variants VERTEXLIGHT_ON
 
-        sampler2D _MainTex;
-        sampler2D _RGBSubPixelTex;
-        sampler2D _SpecGlossMap;
-        float2 _UVScroll;
-        float3 _Color;
-        float _Glossiness;
-        int _IsAVProInput;
-
-        float _EmissionIntensity;
-        float _LightmapEmissionScale;
-        float _BoostThreshold;
-        float _BoostAmount;
-        float _Backlight;
-        float4 _RGBSubPixelTex_ST;
-
-        struct Input {
-            float2 uv_MainTex;
-            float2 uv_SpecGlossMap;
-            float2 uv_texcoord2;
-            float3 viewDir;
-            float3 worldNormal;
-        };
-
-        #include "RGBSubPixel.cginc"
-        
-        float3 ACES_Inv(float3 x) {
-            return (sqrt(-10127.*x*x + 13702.*x + 9.) + 59.*x - 3.) / (502. - 486.*x);
+            #include "LEDDefines.cginc"
+            #include "LEDPass.cginc"
+            ENDCG
         }
-        
-        void surf (Input IN, inout SurfaceOutputStandard o) {
-            #if !defined(SHADER_API_MOBILE)
-                if (_IsAVProInput == 1){
-                    IN.uv_MainTex.y = 1-IN.uv_MainTex.y;
-                }
-            #endif
-            float3 worldNormal = WorldNormalVector(IN, IN.worldNormal);
-            float3 viewDir = IN.viewDir;
-            float2 uv = IN.uv_MainTex + (_Time.y * _UVScroll * 0.1);
-            float alpha = 1;
-            float4 finalCol = RGBSubPixelConvert(_MainTex, _RGBSubPixelTex, uv, IN.uv_texcoord2, viewDir, worldNormal, alpha);
 
-            o.Albedo = float4(0,0,0,1);
-            o.Alpha = alpha;
-            o.Emission = finalCol * _Color;
-            o.Metallic = 0;
-            
-            #ifdef _SPECGLOSSMAP
-                o.Smoothness = 1-(tex2D(_SpecGlossMap, IN.uv_SpecGlossMap) * _Glossiness);
-            #else
-                o.Smoothness = 1-_Glossiness;
-            #endif
+        Pass {
+            Name "ForwardAdd"
+            Tags {"LightMode"="ForwardAdd"}
+            Blend One One
+            ZWrite Off
+            ColorMask [_ColorMask]
+            Cull [_Culling]
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 5.0
+            #pragma shader_feature_local _ALPHAPREMULTIPLY_ON
+            #pragma shader_feature_local _FLIPBOOK_MODE
+            #pragma shader_feature_local _SPECGLOSSMAP
+            #pragma shader_feature_local _METALLICGLOSSMAP
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
+            #pragma multi_compile_instancing
+            #pragma skip_variants INSTANCING_ON
+            #pragma multi_compile_fog
+            #pragma multi_compile_fwdadd_fullshadows
+
+            #include "LEDDefines.cginc"
+            #include "LEDPass.cginc"
+            ENDCG
         }
-        ENDCG
+
+        Pass {
+            Name "ShadowCaster"
+            Tags {"LightMode"="ShadowCaster"}
+            ZWrite On
+            ZTest LEqual
+            Cull [_Culling]
+            CGPROGRAM
+            #pragma vertex vert_shadow
+            #pragma fragment frag_shadow
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
+            #pragma target 5.0
+            #pragma multi_compile_shadowcaster
+            #pragma multi_compile_instancing
+
+            #include "LEDShadow.cginc"
+            ENDCG
+        }
+
+        Pass {
+            Name "META"
+            Tags {"LightMode"="Meta"}
+            ZWrite [_ZWrite]
+            ColorMask [_ColorMask]
+            Cull Off
+            CGPROGRAM
+            #pragma vertex vert_meta
+            #pragma fragment frag_meta
+            #pragma target 5.0
+            #pragma shader_feature_local _FLIPBOOK_MODE
+            #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
+            #pragma shader_feature _EMISSION
+            #pragma shader_feature EDITOR_VISUALIZATION
+            #pragma multi_compile_instancing
+
+            #include "LEDDefines.cginc"
+            #include "LEDMeta.cginc"
+            ENDCG
+        }
     }
-    FallBack "Standard"
     CustomEditor "Mochie.LEDEditor"
 }
