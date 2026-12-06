@@ -131,15 +131,16 @@ float3 SampleReflectionCubemap(float3 dir, float roughness){
 #endif
 
 #if defined(_REFLECTIONS_MIRROR_ON)
-sampler2D _ReflectionTex0, _ReflectionTex1;
+MOCHIE_DECLARE_TEX2D(_ReflectionTex0);
+MOCHIE_DECLARE_TEX2D_NOSAMPLER(_ReflectionTex1);
 int _MirrorNormalOffsetSwizzle;
 
 // A VRChat mirror's view of the water, shifted by the surface's slope like today
 float3 SampleMirrorReflection(float4 reflUV, float3 normal, float roughness){
     float mip = perceptualRoughnessToMipmapLevel(roughness * (1.7 - 0.7 * roughness));
     reflUV.xy -= _MirrorNormalOffsetSwizzle == 0 ? normal.xy : _MirrorNormalOffsetSwizzle == 2 ? normal.yz : normal.xz;
-    float4 uvMip = float4(reflUV.xy / (reflUV.w + 1e-8), 0, mip * 6);
-    return unity_StereoEyeIndex == 0 ? tex2Dlod(_ReflectionTex0, uvMip).rgb : tex2Dlod(_ReflectionTex1, uvMip).rgb;
+    float2 uv = reflUV.xy / (reflUV.w + 1e-8);
+    return unity_StereoEyeIndex == 0 ? MOCHIE_SAMPLE_TEX2D_LOD(_ReflectionTex0, uv, mip * 6).rgb : MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_ReflectionTex1, sampler_ReflectionTex0, uv, mip * 6).rgb;
 }
 #endif
 

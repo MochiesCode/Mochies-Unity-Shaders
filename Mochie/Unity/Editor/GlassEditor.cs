@@ -27,7 +27,7 @@ namespace Mochie {
             "Render Settings"
         }, 2, "Glass-Shader");
 
-        string versionLabel = "v1.16";
+        string versionLabel = "v1.16.1";
 
         // Shader Variant
         MaterialProperty _ShadingModel = null;

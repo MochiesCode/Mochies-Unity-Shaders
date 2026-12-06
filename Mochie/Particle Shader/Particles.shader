@@ -2,7 +2,7 @@
 
 Shader "Mochie/Particles" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20000
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
         
         [Enum(Alpha,0, Premultiplied,1, Additive,2, Soft Additive,3, Multiply,4, Multiply x2,5, Opaque,6)]_BlendMode("", Int) = 1.0
         [Enum(Unity,0, VRChat,1, AudioLink,2)]_TimeSource("Time Source", Int) = 0

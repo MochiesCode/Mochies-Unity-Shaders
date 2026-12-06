@@ -1,7 +1,7 @@
 {
   "name": "com.mochie.shaders",
   "displayName": "Mochie's Unity Shaders",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "unity": "2022.3",
   "hideInEditor": false,
   "description": "Shaders for VRChat avatars and worlds: Uber, Standard, Water, Glass, Particles, Screen FX, LED Screens, and more.",
@@ -11,7 +11,7 @@
   },
   "license": "MIT",
   "documentationUrl": "https://docs.mochie.ca",
-  "changelogUrl": "https://github.com/MochiesCode/Mochies-Unity-Shaders/releases/tag/v2.0",
+  "changelogUrl": "https://github.com/MochiesCode/Mochies-Unity-Shaders/releases/tag/v2.0.1",
   "vpmDependencies": {},
   "legacyFolders": {},
   "legacyFiles": {

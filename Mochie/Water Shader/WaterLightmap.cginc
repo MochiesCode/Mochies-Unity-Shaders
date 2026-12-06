@@ -52,7 +52,6 @@ float _BicubicSampling, _LightmapDistortion, _IndirectStrength, _IndirectSaturat
 
 Texture2D _WaterMapShoreFix;
 float4 _WaterMapShoreFixUV;
-SamplerState water_shorefix_linear_clamp_sampler;
 
 // The water map's shore fix: where waves lift the water over land, the lightmap under its rest surface is black inside the
 // ground, so the read moves off land by the baked offset in meters. How the lightmap's uv follows the rest position across the
@@ -63,7 +62,7 @@ float2 GetShoreFixLightmapUV(float2 lightmapUV, float2 rest){
     float2 uv = rest * _WaterMapShoreFixUV.xy + _WaterMapShoreFixUV.zw;
     [branch]
     if (_WaterMapShoreFixUV.x > 0 && all(saturate(uv) == uv)){
-        float2 offset = _WaterMapShoreFix.SampleLevel(water_shorefix_linear_clamp_sampler, uv, 0).xy;
+        float2 offset = _WaterMapShoreFix.SampleLevel(water_trilinear_clamp_sampler, uv, 0).xy;
         float det = rx.x * ry.y - ry.x * rx.y;
         // Seen edge on, the rest position's steps across the screen nearly line up and the lightmap's change per meter is lost
         if (abs(det) > 0.001 * length(rx) * length(ry)){
@@ -83,6 +82,12 @@ float4 SampleWaterLightmap(Texture2D tex, float2 uv){
     #endif
     return col;
 }
+
+#if defined(UNITY_COMPILER_HLSLCC) && !defined(SHADER_API_GLCORE)
+float4 SampleWaterLightmap(Texture2D<min16float4> tex, float2 uv){
+    return tex.Sample(WATER_LIGHTMAP_SAMPLER, uv);
+}
+#endif
 
 #if defined(BAKERY_SH) || defined(BAKERY_RNM)
     Texture2D _RNM0, _RNM1, _RNM2;

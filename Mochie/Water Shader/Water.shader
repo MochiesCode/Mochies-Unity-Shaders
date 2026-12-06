@@ -2,7 +2,7 @@
 
 Shader "Mochie/Water" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20000
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
 
         // Base
         _Color("Surface Tint", Color) = (1,1,1,1)

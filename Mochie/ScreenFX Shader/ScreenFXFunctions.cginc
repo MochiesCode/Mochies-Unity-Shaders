@@ -244,11 +244,37 @@ bool IsMainPassFadedOut(v2f o){
 
 #define SHAKE_NOISE_CENTER 0.405
 
+// Random offsets per second at a speed of 1
+#define SHAKE_KEYS_PER_SPEED 5.0
+
+float ShakeHash(uint n){
+    n = n * 747796405u + 2891336453u;
+    n = ((n >> ((n >> 28u) + 4u)) ^ n) * 277803737u;
+    n = (n >> 22u) ^ n;
+    return n * (2.0 / 4294967295.0) - 1.0;
+}
+
+// Catmull-Rom through random keys
+float ShakeNoiseSmooth(float x, uint axis){
+    float k = floor(x);
+    float f = x - k;
+    uint n = uint(k) * 2u + axis;
+    float p0 = ShakeHash(n - 2u);
+    float p1 = ShakeHash(n);
+    float p2 = ShakeHash(n + 2u);
+    float p3 = ShakeHash(n + 4u);
+    return p1 + 0.5 * f * (p2 - p0 + f * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + f * (3.0 * (p1 - p2) + p3 - p0)));
+}
+
 float2 GetShakeSway(){
-    float2 sway = sin(GetTime().y * float2(_ShakeSpeedX, _ShakeSpeedY) * (5 * UNITY_PI));
+    float2 speed = float2(_ShakeSpeedX, _ShakeSpeedY);
+    float2 x = fmod(GetTime().y, 3600.0) * speed * SHAKE_KEYS_PER_SPEED;
+    float2 sway;
     if (_ShakeModel == 1)
-        sway = round(sway);
-    return sway;
+        sway = float2(ShakeHash(uint(x.x) * 2u), ShakeHash(uint(x.y) * 2u + 1u));
+    else
+        sway = float2(ShakeNoiseSmooth(x.x, 0u), ShakeNoiseSmooth(x.y, 1u));
+    return sway * (speed > 0);
 }
 
 #define SHAKE_SWAY_SCALE (50.0 / 1080.0)

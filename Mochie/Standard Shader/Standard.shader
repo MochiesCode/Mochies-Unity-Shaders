@@ -3,7 +3,7 @@
 
 Shader "Mochie/Standard" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20000
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
           
         // Variant
         [Enum(Opaque,0, Cutout,1, Fade,2, Transparent,3)]_BlendMode("Blending Mode", Int) = 0

@@ -2,7 +2,7 @@
 
 Shader "Mochie/Screen FX" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20000
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
 
         //Global Settings
         [Enum(Hide in Mirror,0, Mirror Only,1)]_MirrorRenderMode("", Int) = 0
@@ -64,8 +64,8 @@ Shader "Mochie/Screen FX" {
         _ShakeBoxOffset("", Vector) = (0, 0, 0, 0)
         _ShakeBlendDistance("", Float) = 2
         _Amplitude("",Range(0,1)) = 0
-        _ShakeSpeedX("", Range(0,1)) = 0.5234375
-        _ShakeSpeedY("", Range(0,1)) =  0.78125
+        _ShakeSpeedX("", Range(0,10)) = 3
+        _ShakeSpeedY("", Range(0,10)) = 4
         _ShakeNoiseTex("", 2D) = "black" {}
         _ShakeSpeedXY("", Range(0,10)) = 5
 
@@ -89,7 +89,7 @@ Shader "Mochie/Screen FX" {
         // Blur
         [ToggleUI]_BlurToggle("", Int) = 0
         [Enum(Pixel,0, Dither,1, Radial,2)]_BlurModel("", Int) = 0
-        [IntRange]_PixelBlurSamples("", Range(1,64)) = 43
+        [IntRange]_PixelBlurSamples("", Range(1,64)) = 32
         [ToggleUI]_BlurUseGlobal("", Int) = 1
         [Enum(Sphere,0, Box,1)]_BlurFalloffMode("", Int) = 0
         _BlurMinRange("", Float) = 8
@@ -114,7 +114,7 @@ Shader "Mochie/Screen FX" {
 
         // Noise
         [ToggleUI]_NoiseMode("", Int) = 0
-        [ToggleUI]_NoiseUseGlobal("", Int) = 0
+        [ToggleUI]_NoiseUseGlobal("", Int) = 1
         [Enum(Sphere,0, Box,1)]_NoiseFalloffMode("", Int) = 0
         _NoiseMinRange("", Float) = 8
         _NoiseMaxRange("", Float) = 15

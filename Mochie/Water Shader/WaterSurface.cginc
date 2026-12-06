@@ -22,9 +22,14 @@ bool IsWorldSpace(){
     return _TexCoordSpace == 1;
 }
 
+// D3D11 allows 16 samplers, and Light Volumes, AreaLit and LTCGI take 7 of them, so the water's maps and data textures share these
+SamplerState water_trilinear_clamp_sampler;
+SamplerState water_trilinear_repeat_sampler;
+
 // The water map (WaterVisibility.cginc reads the rest of it). Its coarse slice's a is the distance to the water's edge, the
 // shores and everything through the surface, for Edge Calm
-MOCHIE_DECLARE_TEX2DARRAY(_WaterMap);
+MOCHIE_DECLARE_TEX2DARRAY_NOSAMPLER(_WaterMap);
+#define sampler_WaterMap water_trilinear_clamp_sampler
 float4 _WaterMapUV;
 float _EdgeCalm;
 
@@ -48,7 +53,7 @@ float GetEdgeCalm(float2 rest){
 }
 
 // The Wave Mask's channel on the mesh's UVs: 1 keeps the waves, 0 calms them fully
-MOCHIE_DECLARE_TEX2D(_VertexOffsetMask);
+MOCHIE_DECLARE_TEX2D_NOSAMPLER(_VertexOffsetMask);
 float4 _VertexOffsetMask_ST, _VertexOffsetMask_TexelSize;
 int _VertexOffsetMaskChannel;
 float _VertexOffsetMaskStrength;
@@ -70,7 +75,7 @@ float GetWaveMask(float2 rest){
             #endif
         }
         float2 uv = float2(dot(_RestToUV0.xyz, float3(meshXZ, 1)), dot(_RestToUV1.xyz, float3(meshXZ, 1)));
-        float4 tex = MOCHIE_SAMPLE_TEX2D_LOD(_VertexOffsetMask, uv * _VertexOffsetMask_ST.xy + _VertexOffsetMask_ST.zw, 0);
+        float4 tex = MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_VertexOffsetMask, water_trilinear_repeat_sampler, uv * _VertexOffsetMask_ST.xy + _VertexOffsetMask_ST.zw, 0);
         mask = lerp(1, ChannelCheck(tex, _VertexOffsetMaskChannel), _VertexOffsetMaskStrength);
     }
     return mask;
@@ -162,7 +167,7 @@ float2x2 GetSurfaceUVPerMeter(float restHeight, out float2 uvAtOrigin){
 }
 
 #if defined(_VERT_FLIPBOOK_ON)
-    MOCHIE_DECLARE_TEX2DARRAY(_VertOffsetFlipbook);
+    MOCHIE_DECLARE_TEX2DARRAY_NOSAMPLER(_VertOffsetFlipbook);
     float4 _VertOffsetFlipbook_TexelSize;
     float _VertOffsetFlipbookStrength, _VertOffsetFlipbookSpeed;
     // The mip a pixel reads the wave flipbook at, set where the pixels evaluate the surface. Vertices and height queries read mip 0
@@ -182,8 +187,8 @@ float2x2 GetSurfaceUVPerMeter(float restHeight, out float2 uvAtOrigin){
         _VertOffsetFlipbook.GetDimensions(width, height, frames);
         FlipbookFrames f = GetFlipbookFrames(frames, _VertOffsetFlipbookSpeed);
         float2 uv = GetFlipbookUV(rest);
-        float3 a = _VertOffsetFlipbook.SampleLevel(sampler_VertOffsetFlipbook, float3(uv, f.frame0), lod).rgb;
-        float3 b = _VertOffsetFlipbook.SampleLevel(sampler_VertOffsetFlipbook, float3(uv, f.frame1), lod).rgb;
+        float3 a = _VertOffsetFlipbook.SampleLevel(water_trilinear_repeat_sampler, float3(uv, f.frame0), lod).rgb;
+        float3 b = _VertOffsetFlipbook.SampleLevel(water_trilinear_repeat_sampler, float3(uv, f.frame1), lod).rgb;
         float3 move = (lerp(a, b, f.blend) - 0.5) * _VertOffsetFlipbookStrength;
         // The rest directions the texture's x and y run along
         float2x2 m = GetFlipbookUVPerRest();

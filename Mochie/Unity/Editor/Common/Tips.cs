@@ -496,6 +496,9 @@ namespace Mochie {
 
         // Screen FX
         public static GUIContent shapeLabel = new GUIContent("Shape");
+        public static GUIContent globalFalloffShapeLabel = new GUIContent("Global Falloff Shape");
+        public static GUIContent globalMinRangeLabel = new GUIContent("Global Min Range");
+        public static GUIContent globalMaxRangeLabel = new GUIContent("Global Max Range");
         public static GUIContent boxSizeLabel = new GUIContent("Box Size");
         public static GUIContent boxOffsetLabel = new GUIContent("Box Offset");
         public static GUIContent blendDistanceLabel = new GUIContent("Blend Distance");

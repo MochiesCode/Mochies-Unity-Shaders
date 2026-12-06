@@ -55,7 +55,7 @@ namespace Mochie {
             { "Debug/Render Settings", "render-settings-1" },
         });
         
-        string versionLabel = "v2.15";
+        string versionLabel = "v2.15.1";
 
         // Variant Settings
         MaterialProperty _BlendMode = null;

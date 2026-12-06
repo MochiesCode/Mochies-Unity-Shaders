@@ -1,6 +1,6 @@
 Shader "Mochie/Glass (Two Pass)" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20000
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
         [Enum(Unity Standard,0, Google Filament,1)]_ShadingModel("Shading Model", Int) = 0
 
         _GrabpassTint("Grabpass Tint", Color) = (1,1,1,1)

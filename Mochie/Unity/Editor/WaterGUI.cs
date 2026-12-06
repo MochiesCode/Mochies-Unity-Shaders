@@ -58,10 +58,10 @@ namespace Mochie {
         }, 1, "Water-Shader", new Dictionary<string, string> {
                 { "Shoaling", "shoaling-" },
                 { "FFT Waves", "fft-waves-" },
-                { "Wave 1", "wave-1-wave-2-wave-3-and-wave-4" },
-                { "Wave 2", "wave-1-wave-2-wave-3-and-wave-4" },
-                { "Wave 3", "wave-1-wave-2-wave-3-and-wave-4" },
-                { "Wave 4", "wave-1-wave-2-wave-3-and-wave-4" },
+                { "Wave 1", "waves-1-4" },
+                { "Wave 2", "waves-1-4" },
+                { "Wave 3", "waves-1-4" },
+                { "Wave 4", "waves-1-4" },
                 { "Shoreline", "shoreline-" },
                 { "Meniscus", "meniscus-" },
                 { "Particles", "particles-" },
@@ -71,7 +71,7 @@ namespace Mochie {
                 { "Ocean", "ocean-" },
         });
 
-        string versionLabel = "v2.0";
+        string versionLabel = "v2.0.1";
 
         // Base
         MaterialProperty _Color = null;
