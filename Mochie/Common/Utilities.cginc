@@ -456,7 +456,9 @@ float3 GetWorldSpacePixelPos(float4 vertex, float2 screenOffset){
     float2 screenUV = clipPos.xy / clipPos.w + screenOffset;
     screenUV.y *= _ProjectionParams.x;
     screenUV = screenUV * 0.5f + 0.5f;
-    screenUV = UnityStereoTransformScreenSpaceTex(screenUV);
+    #if UNITY_SINGLE_PASS_STEREO
+        screenUV = EyeUVToScreenUV(saturate(screenUV));
+    #endif
     float depth = LinearEyeDepthOnRay(MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_CameraDepthTexture, screenUV).r, clipPos.zw, screenOffset) / clipPos.w;
     float3 worldSpacePos = worldDir * depth + _WorldSpaceCameraPos;
     return worldSpacePos;
@@ -704,6 +706,11 @@ float ChannelCheck(float4 rgba, int channel){
 float GetHorizonFade(float lightHeight){
     bool directional = _WorldSpaceLightPos0.w == 0 && any(_WorldSpaceLightPos0.xyz);
     return directional ? saturate(lightHeight * 50) : 1;
+}
+
+// GGXTerm's 1e-7 epsilon dims the peak below 0.0178 (0.0178^4 = 1e-7)
+float GetHighlightRoughness(float roughness){
+    return max(lerp(0.003, 1, roughness), 0.0178);
 }
 
 void ApplyPBRFiltering(inout float value, float contrast, float intensity, float lightness, int shouldApply, inout float previewValue){

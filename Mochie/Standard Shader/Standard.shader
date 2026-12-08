@@ -3,7 +3,7 @@
 
 Shader "Mochie/Standard" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20002
           
         // Variant
         [Enum(Opaque,0, Cutout,1, Fade,2, Transparent,3)]_BlendMode("Blending Mode", Int) = 0
@@ -327,7 +327,7 @@ Shader "Mochie/Standard" {
         _LightVolumeStrength("Light Volume Strength", Range(0,1)) = 1
         [ToggleUI]_AdditiveLightVolumesToggle("Additive Light Volumes", Int) = 1
         _AdditiveLightVolumeStrength("Additive Light Volume Strength", Float) = 1
-        [ToggleUI]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
+        [Enum(Off,0, Combined,1, Per Light,2)]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
         _LightVolumeSpecularityStrength("Light Volume Specularity Strength", Float) = 1
         _LightVolumeBias("Light Volume Bias", Float) = 0
 
@@ -429,6 +429,7 @@ Shader "Mochie/Standard" {
             #pragma shader_feature_local _SUBSURFACE_ON
             #pragma shader_feature_local _BICUBIC_SAMPLING_ON
             #pragma shader_feature_local _LIGHTVOLUMES_ON
+            #pragma shader_feature_local _LIGHTVOLUMES_PERLIGHT_ON
             #pragma shader_feature_local LTCGI
             #pragma shader_feature_local BAKERY_LMSPEC
             #pragma shader_feature_local BAKERY_SHNONLINEAR

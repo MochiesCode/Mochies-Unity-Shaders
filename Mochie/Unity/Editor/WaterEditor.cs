@@ -45,6 +45,8 @@ namespace Mochie {
                 WaterGUI.SetKeywords(mat);
                 WaterSettings.Sync(mat);
             }
+            else if (WaterMobile.IsMobile(mat))
+                WaterGUI.SetMobileKeywords(mat);
         }
 
         // The 2.0-beta.18 upgrade steps: puts back the flow map that Water Pro's shoreline bake swapped in for the

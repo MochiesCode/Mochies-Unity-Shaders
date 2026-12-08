@@ -2,7 +2,7 @@
 
 Shader "Mochie/LED Screen" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20002
         [Enum(Unity Standard,0, Google Filament,1)]_ShadingModel("Shading Model", Int) = 0
         [Enum(Opaque,0, Transparent,1)]_BlendMode("Blending Mode", Int) = 0
         [Enum(Unity,0, VRChat,1, AudioLink,2)]_TimeSource("Time Source", Int) = 0

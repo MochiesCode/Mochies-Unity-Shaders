@@ -131,6 +131,9 @@ namespace Mochie {
 
         internal static bool ProWorks => AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == ProAssembly);
 
+        // Imported by hand before the free package was updated, so the free package needs the update
+        internal static bool ProIsNewer => System.Version.TryParse(InstalledVersion() ?? "", out System.Version pro) && System.Version.TryParse(Version, out System.Version free) && pro > free;
+
         internal static string Megabytes(long bytes){
             return (bytes / 1048576f).ToString("0.0") + " MB";
         }
@@ -151,7 +154,7 @@ namespace Mochie {
                 });
                 return;
             }
-            if (IsDevProject || SessionState.GetString(DismissedKey, "") == Version || Installed)
+            if (IsDevProject || SessionState.GetString(DismissedKey, "") == Version || Installed || ProIsNewer)
                 return;
             if (!Directory.Exists(FreePackage))
                 return;

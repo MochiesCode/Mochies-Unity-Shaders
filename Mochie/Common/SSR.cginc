@@ -58,8 +58,8 @@ float4 TraceSSR(float3 wPos, float3 rayDir, float FdotR, float roughness, float3
 
     float4 clipStart = mul(UNITY_MATRIX_VP, float4(start, 1));
     float4 clipDir = mul(UNITY_MATRIX_VP, float4(rayDir, 0));
-    float4 grabStart = ComputeGrabScreenPos(clipStart);
-    float4 grabDir = ComputeGrabScreenPos(clipDir);
+    float4 grabStart = MOCHIE_GRAB_SCREEN_POS(clipStart);
+    float4 grabDir = MOCHIE_GRAB_SCREEN_POS(clipDir);
 
     float4 edgeStart = clipStart.w + float4(clipStart.xy, -clipStart.xy);
     float4 edgeDir = clipDir.w + float4(clipDir.xy, -clipDir.xy);

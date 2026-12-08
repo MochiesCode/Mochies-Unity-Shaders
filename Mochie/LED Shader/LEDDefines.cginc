@@ -99,7 +99,7 @@ float4 GetUnityBRDFTerms(half smoothness, half metallic){
     float roughness = max(PerceptualRoughnessToRoughness(perceptualRoughness), 0.002);
     float4 terms;
     terms.x = GetReflectionMip(perceptualRoughness);
-    terms.y = roughness;
+    terms.y = GetHighlightRoughness(roughness);
     #if defined(UNITY_COLORSPACE_GAMMA)
         terms.z = 1.0 - 0.28 * roughness * perceptualRoughness;
     #else
@@ -111,7 +111,7 @@ float4 GetUnityBRDFTerms(half smoothness, half metallic){
 
 float4 GetFilamentBRDFTerms(half smoothness){
     half perceptualRoughness = SmoothnessToPerceptualRoughness(smoothness);
-    return float4(GetReflectionMip(perceptualRoughness), lerp(0.003, 1, perceptualRoughness * perceptualRoughness), perceptualRoughness, 0);
+    return float4(GetReflectionMip(perceptualRoughness), GetHighlightRoughness(perceptualRoughness * perceptualRoughness), perceptualRoughness, 0);
 }
 
 float4 GetBRDFTerms(half smoothness, half metallic){

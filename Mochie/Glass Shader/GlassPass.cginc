@@ -186,7 +186,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 
         #if defined(_SPECULAR_HIGHLIGHTS_ON)
             float3 fresnelTerm = FresnelTerm(specularTint, LdotH) * energyCompensation;
-            float specularTerm = SpecularTerm(NdotL, NdotV, NdotH, roughBRDF);
+            float specularTerm = SpecularTerm(NdotL, NdotV, NdotH, GetHighlightRoughness(roughSq));
             specCol = _LightColor0 * fresnelTerm * specularTerm * atten * _SpecularStrength * (1 - ssrAlpha) * horizonFade;
         #endif
 

@@ -17,7 +17,7 @@ namespace Mochie {
             "Render Settings"
         }, 2, "LED-Screen-Shader");
 
-        string versionLabel = "v1.5";
+        string versionLabel = "v1.5.1";
 
         // Shader Variant
         MaterialProperty _ShadingModel = null;

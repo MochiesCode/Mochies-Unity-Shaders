@@ -29,6 +29,11 @@ float4 _CameraDepthTexture_TexelSize;
     #define WATER_SCREEN_READS
 #endif
 
+// GLES only has 16 texture units, so on mobile Water Mobile's features that read textures are keywords
+#if defined(WATER_MOBILE) && defined(SHADER_API_MOBILE)
+    #define WATER_TEXTURE_KEYWORDS
+#endif
+
 // The add passes compile once for point, spot and directional lights, and tell them apart from the light itself. Cookies on
 // point and directional lights keep their own variants on the surface, since their textures need them
 #if defined(UNITY_PASS_FORWARDADD) && !defined(POINT_COOKIE) && !defined(DIRECTIONAL_COOKIE)

@@ -136,7 +136,7 @@ namespace Mochie {
 
         static readonly int blendingLabelPos = 111;
 
-        string versionLabel = "v1.36";
+        string versionLabel = "v1.37";
         // β
         
         MaterialProperty _RenderMode = null; 
@@ -1714,7 +1714,7 @@ namespace Mochie {
                         MGUI.PropertyGroupParent(() => {
                             MGUI.PropertyGroup(() => {
                                 me.ShaderProperty(_LightVolumeStrength, Tips.strengthLabel);
-                                MGUI.ToggleFloat(me, Tips.lightVolumeSpecLabel, _LightVolumeSpecularity, _LightVolumeSpecularityStrength);
+                                MGUI.PopupFloat(me, Tips.lightVolumeSpecModeLabel, _LightVolumeSpecularity, _LightVolumeSpecularityStrength, Tips.lightVolumeSpecModes);
                                 me.ShaderProperty(_LightVolumeBias, Tips.lightVolumeBiasLabel);
                             });
                         });
@@ -2776,6 +2776,7 @@ namespace Mochie {
             SetKeyword(mat, "_SPECULAR_ANISO_ON", specToggle == 1 && specMode == 1 && renderMode > 0);
             SetKeyword(mat, "_SPECULAR_COMBINED_ON", specToggle == 1 && specMode == 2 && renderMode > 0);
             SetKeyword(mat, "_SPECULAR_TOON_ON", specToggle == 1 && specMode == 3 && renderMode > 0);
+            SetKeyword(mat, "_LIGHTVOLUMES_PERLIGHT_ON", specToggle == 1 && specMode != 3 && renderMode == 1 && mat.GetInt("_LightVolumesToggle") == 1 && mat.GetInt("_LightVolumeSpecularity") == 2);
             SetKeyword(mat, "_PBR_PREVIEW_ON", (prevAO || prevRough || prevSmooth || prevHeight || prevMetal) && renderMode > 0);
             SetKeyword(mat, "_UV_DISTORTION_ON", distortToggle == 1);
             SetKeyword(mat, "_UV_DISTORTION_NORMALMAP_ON", distortToggle == 1 && distortMode == 0);

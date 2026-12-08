@@ -59,7 +59,8 @@ namespace Mochie {
 
         // Features Water Mobile doesn't have, whose textures stay on materials it swaps in for
         static readonly string[] WaterMobileMissingTextures = {
-            "_NoiseTexSSR", "_NormalMapCaustics0", "_NormalMapCaustics1", "_NormalMapFlipbookCaustics", "_AreaLitMask", "_LTCGI_mat", "_LTCGI_amp"
+            "_NoiseTexSSR", "_NormalMapCaustics0", "_NormalMapCaustics1", "_NormalMapFlipbookCaustics", "_AreaLitMask", "_LTCGI_mat", "_LTCGI_amp",
+            "_TANoiseTex", "_FoamNoiseTex"
         };
         static readonly string[] WaterDecalTextures = { "_DecalAtlas", "_DecalNormalAtlas", "_DecalScatterMask", "_DecalRecords", "_DecalGrid" };
         static readonly string[] WaterFFTTextures = {
@@ -606,7 +607,7 @@ namespace Mochie {
 
             if (MGUI.IsWaterMobile(c.mat)) {
                 foreach (string property in WaterMobileMissingTextures)
-                    c.Strip(property, "Water Mobile doesn't have screen space reflections, caustics, AreaLit or LTCGI");
+                    c.Strip(property, "Water Mobile doesn't have screen space reflections, caustics, AreaLit, LTCGI, wave warp or foam noise");
                 foreach (string property in AreaLitTextures)
                     c.Strip(property, "Water Mobile doesn't have AreaLit");
             }

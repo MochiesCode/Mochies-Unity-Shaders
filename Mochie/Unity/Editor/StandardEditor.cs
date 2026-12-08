@@ -55,7 +55,7 @@ namespace Mochie {
             { "Debug/Render Settings", "render-settings-1" },
         });
         
-        string versionLabel = "v2.15.1";
+        string versionLabel = "v2.16";
 
         // Variant Settings
         MaterialProperty _BlendMode = null;
@@ -1377,7 +1377,7 @@ namespace Mochie {
                     MGUI.PropertyGroup(() => {
                         me.ShaderProperty(_LightVolumeStrength, Tips.strengthLabel);
                         MGUI.ToggleFloat(me, Tips.additiveLightVolumeLabel, _AdditiveLightVolumesToggle, _AdditiveLightVolumeStrength);
-                        MGUI.ToggleFloat(me, Tips.lightVolumeSpecLabel, _LightVolumeSpecularity, _LightVolumeSpecularityStrength);
+                        MGUI.PopupFloat(me, Tips.lightVolumeSpecModeLabel, _LightVolumeSpecularity, _LightVolumeSpecularityStrength, Tips.lightVolumeSpecModes);
                         me.ShaderProperty(_LightVolumeBias, Tips.lightVolumeBiasLabel);
                     });
                 });
@@ -1672,6 +1672,7 @@ namespace Mochie {
             MGUI.SetKeyword(mat, "_OPAQUELIGHTS_OFF", SafeGetInt(mat, "_AreaLitToggle") == 1 && SafeGetInt(mat, "_OpaqueLights") == 0);
             MGUI.SetKeyword(mat, "LTCGI", SafeGetInt(mat, "_LTCGI") == 1);
             MGUI.SetKeyword(mat, "_LIGHTVOLUMES_ON", SafeGetInt(mat, "_LightVolumesToggle") == 1);
+            MGUI.SetKeyword(mat, "_LIGHTVOLUMES_PERLIGHT_ON", SafeGetInt(mat, "_LightVolumesToggle") == 1 && SafeGetInt(mat, "_LightVolumeSpecularity") == 2);
             MGUI.SetKeyword(mat, "_MATERIAL_DEBUG_ON", SafeGetInt(mat, "_MaterialDebugMode") == 1);
             MGUI.SetTimeSourceKeywords(mat);
             MGUI.SetKeyword(mat, "_REFLECTIONS_ON", SafeGetInt(mat, "_ReflectionsToggle") == 1 || SafeGetInt(mat, "_MirrorReflectionsToggle") == 1);

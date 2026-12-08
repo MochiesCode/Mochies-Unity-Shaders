@@ -1,6 +1,6 @@
 Shader "Mochie/Glass" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20002
         [Enum(Unity Standard,0, Google Filament,1)]_ShadingModel("Shading Model", Int) = 0
 
         _GrabpassTint("Grabpass Tint", Color) = (1,1,1,1)
@@ -103,7 +103,7 @@ Shader "Mochie/Glass" {
         _LightVolumeStrength("Light Volume Strength", Range(0,1)) = 1
         [ToggleUI]_AdditiveLightVolumesToggle("Additive Light Volumes", Int) = 1
         _AdditiveLightVolumeStrength("Additive Light Volume Strength", Float) = 1
-        [ToggleUI]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
+        [Enum(Off,0, Combined,1, Per Light,2)]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
         _LightVolumeSpecularityStrength("Light Volume Specularity Strength", Float) = 1
         _LightVolumeBias("Light Volume Bias", Float) = 0
 
@@ -165,6 +165,7 @@ Shader "Mochie/Glass" {
             #pragma shader_feature_local _FILAMENT_ON
             #pragma shader_feature_local _ _RAINMODE_RIPPLE _RAINMODE_AUTO 
             #pragma shader_feature_local _LIGHTVOLUMES_ON
+            #pragma shader_feature_local _LIGHTVOLUMES_PERLIGHT_ON
             #pragma shader_feature_local _AREALIT_ON
             #pragma shader_feature_local _OPAQUELIGHTS_OFF
             #pragma shader_feature_local _BICUBIC_SAMPLING_ON

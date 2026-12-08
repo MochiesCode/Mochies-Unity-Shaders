@@ -21,6 +21,7 @@ namespace Mochie {
         enum WindSymmetry {X, Y, Z, Off}
         enum SrcShaderSelection {Unity_Standard, Filamented, M_Standard, M_Standard_Mobile}
         enum DestShaderSelection {M_Standard, M_Standard_Mobile}
+        enum LightVolumeSpecularityMode {Off, Combined, PerLight}
         bool applyToScene = true;
         bool inactive = true;
 
@@ -54,7 +55,7 @@ namespace Mochie {
         float lightVolumeStrength = 1f;
         ToggleOffOn additiveLightVolumes = ToggleOffOn.On;
         float additiveLightVolumeStrength = 1f;
-        ToggleOffOn lightVolumeSpecularity = ToggleOffOn.Off;
+        LightVolumeSpecularityMode lightVolumeSpecularity = LightVolumeSpecularityMode.Off;
         float lightVolumeSpecularityStrength = 1f;
         float lightVolumeBias = 0f;
 
@@ -418,7 +419,7 @@ namespace Mochie {
                     additiveLightVolumeStrength = EditorGUILayout.FloatField("Additive Strength", additiveLightVolumeStrength);
                 });
                 applyLightVolumeSpecularity = DrawToggleProperty(applyLightVolumeSpecularity, () => {
-                    lightVolumeSpecularity = (ToggleOffOn)EditorGUILayout.EnumPopup("Specular Highlights", lightVolumeSpecularity);
+                    lightVolumeSpecularity = (LightVolumeSpecularityMode)EditorGUILayout.EnumPopup("Specular Highlights", lightVolumeSpecularity);
                 });
                 applyLightVolumeSpecularityStrength = DrawToggleProperty(applyLightVolumeSpecularityStrength, () => {
                     lightVolumeSpecularityStrength = EditorGUILayout.FloatField("Specular Strength", lightVolumeSpecularityStrength);
@@ -624,6 +625,8 @@ namespace Mochie {
                     m.SetFloat("_LightVolumeSpecularityStrength", lightVolumeSpecularityStrength);
                 if (applyLightVolumeBias)
                     m.SetFloat("_LightVolumeBias", lightVolumeBias);
+                if (applyLightVolumes || applyLightVolumeSpecularity)
+                    MGUI.SetKeyword(m, "_LIGHTVOLUMES_PERLIGHT_ON", m.GetInt("_LightVolumesToggle") == 1 && m.GetInt("_LightVolumeSpecularity") == 2);
 
                 // AreaLit Settings
                 if (hasAreaLit){

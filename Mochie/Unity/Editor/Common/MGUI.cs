@@ -848,6 +848,39 @@ namespace Mochie {
             if (toggle != null) MaterialEditor.EndProperty();
         }
 
+        // Float with a dropdown, greyed out while the dropdown is on its first option
+        public static void PopupFloat(MaterialEditor me, GUIContent label, MaterialProperty popup, MaterialProperty floatProp, string[] options){
+            float popupWidth = EditorGUIUtility.labelWidth + 90f;
+            Rect totalRect = EditorGUILayout.GetControlRect();
+            Rect popupRect = new Rect(totalRect.x, totalRect.y, popupWidth, totalRect.height);
+            Rect floatRect = new Rect(totalRect.x + popupWidth + 4f, totalRect.y, totalRect.width - popupWidth - 4f, totalRect.height);
+
+            bool isPopup = Event.current.mousePosition.x <= (totalRect.x + popupWidth);
+            MaterialProperty copyProp = isPopup ? popup : floatProp;
+            DoCompoundContextMenu(totalRect, copyProp, popup, floatProp);
+
+            Rect propRect = (Event.current.type == EventType.ContextClick || Event.current.rawType == EventType.ContextClick) ? Rect.zero : totalRect;
+            if (popup != null) BeginProperty(propRect, popup);
+            if (floatProp != null) BeginProperty(propRect, floatProp);
+
+            EditorGUI.BeginChangeCheck();
+            EditorGUI.showMixedValue = popup != null && popup.hasMixedValue;
+            int index = EditorGUI.Popup(popupRect, label, popup != null ? (int)popup.floatValue : 0, Array.ConvertAll(options, o => new GUIContent(o)));
+            EditorGUI.showMixedValue = false;
+            if (EditorGUI.EndChangeCheck() && popup != null)
+                popup.floatValue = index;
+
+            EditorGUI.BeginChangeCheck();
+            EditorGUI.BeginDisabledGroup(popup != null && popup.floatValue == 0);
+            var floatVal = floatProp != null ? EditorGUI.FloatField(floatRect, floatProp.floatValue) : 0f;
+            EditorGUI.EndDisabledGroup();
+            if (EditorGUI.EndChangeCheck() && floatProp != null)
+                floatProp.floatValue = floatVal;
+
+            if (floatProp != null) MaterialEditor.EndProperty();
+            if (popup != null) MaterialEditor.EndProperty();
+        }
+
         public static void Vector3FieldToggle(string label, MaterialProperty toggle, MaterialProperty vec){
             Vector3FieldToggle(new GUIContent(label), toggle, vec);
         }
@@ -1524,7 +1557,8 @@ namespace Mochie {
             "BooneDoggy",
             "Danimals",
             "RealRewriteOfficial",
-            "The_Jokester"
+            "The_Jokester",
+            "FadedQuill7"
         };
     }
 }

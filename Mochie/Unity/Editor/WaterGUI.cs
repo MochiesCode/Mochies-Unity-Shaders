@@ -71,7 +71,7 @@ namespace Mochie {
                 { "Ocean", "ocean-" },
         });
 
-        string versionLabel = "v2.0.1";
+        string versionLabel = "v2.1";
 
         // Base
         MaterialProperty _Color = null;
@@ -886,7 +886,7 @@ namespace Mochie {
                         MGUI.PropertyGroup(() => {
                             me.ShaderProperty(_LightVolumeStrength, WaterTips.strengthLabel);
                             MGUI.ToggleFloat(me, WaterTips.additiveLightVolumeLabel, _AdditiveLightVolumesToggle, _AdditiveLightVolumeStrength);
-                            MGUI.ToggleFloat(me, WaterTips.lightVolumeSpecLabel, _LightVolumeSpecularity, _LightVolumeSpecularityStrength);
+                            MGUI.PopupFloat(me, WaterTips.lightVolumeSpecLabel, _LightVolumeSpecularity, _LightVolumeSpecularityStrength, Tips.lightVolumeSpecModes);
                             me.ShaderProperty(_LightVolumeBias, WaterTips.lightVolumeBiasLabel);
                         });
                     });
@@ -942,7 +942,10 @@ namespace Mochie {
 
             if (mobile){
                 MGUI.Space10();
-                MGUI.DisplayInfo("Water Mobile leaves out refraction, caustics, underwater, screen space reflections, LTCGI and AreaLit. Its depth effects take the water's depth from its water map.");
+                MGUI.DisplayInfo("Water Mobile leaves out refraction, caustics, underwater, screen space reflections, LTCGI, AreaLit, wave warp and foam noise. Its depth effects take the water's depth from its water map.");
+                int textures = GetMobileTextureCount(mat);
+                if (textures > 16)
+                    MGUI.DisplayWarning($"These settings can read up to {textures} textures, but Android GPUs only have 16, so the water won't draw there. Turn off some features or maps.");
             }
             MGUI.DoFooter(versionLabel, "Water-Shader");
         }
@@ -1122,12 +1125,61 @@ namespace Mochie {
             SetKeyword(mat, "_TIME_VRCHAT_ON", timeSource == 1);
             SetKeyword(mat, "_TIME_AUDIOLINK_ON", timeSource == 2);
             SetKeyword(mat, "BAKERY_LMSPEC", mat.GetInt("_BAKERY_LMSPEC") == 1);
+            SetKeyword(mat, "_LIGHTVOLUMES_PERLIGHT_ON", mat.GetInt("_LightVolumesToggle") == 1 && mat.GetInt("_LightVolumeSpecularity") == 2);
             SetKeyword(mat, "LTCGI", mat.GetInt("_LTCGI") == 1 && ltcgiInstalled);
             SetKeyword(mat, "_AREALIT_ON", mat.GetInt("_AreaLitToggle") == 1 && areaLitInstalled);
             SetKeyword(mat, "_NORMALMAP_FLIPBOOK_ON", mat.GetInt("_NormalMapMode") == 1 && mat.GetTexture("_NormalMapFlipbook") is Texture2DArray);
             SetKeyword(mat, "_VERT_FLIPBOOK_ON", mat.GetInt("_VertOffsetFlipbookToggle") == 1 && mat.GetTexture("_VertOffsetFlipbook") is Texture2DArray);
             SetToggleKeywords(mat);
+            SetMobileKeywords(mat);
             setProKeywords?.Invoke(mat);
+        }
+
+        // Water Mobile's features that read textures are keywords on mobile targets, where GLES only has 16 texture units
+        static (string keyword, int textures, bool on)[] GetMobileFeatures(Material mat){
+            bool emission = mat.GetInt("_EmissionToggle") == 1;
+            return new[] {
+                ("_FOAM_ON", 3, mat.GetInt("_FoamToggle") == 1),
+                ("_FLOW_ON", 2, mat.GetInt("_FlowToggle") == 1),
+                ("_RAIN_ON", 1, mat.GetInt("_RainToggle") == 1),
+                ("_EMISSION_ON", 1, emission),
+                ("_AUDIOLINK_ON", 1, emission && mat.GetInt("_AudioLink") == 1),
+                ("_ROUGHNESS_MAP_ON", 1, mat.GetTexture("_RoughnessMap") != null),
+                ("_METALLIC_MAP_ON", 1, mat.GetTexture("_MetallicMap") != null),
+                ("_WAVE_MASK_ON", 1, mat.GetTexture("_VertexOffsetMask") != null && mat.GetFloat("_VertexOffsetMaskStrength") > 0),
+                ("_SHORE_FIX_ON", 1, mat.GetTexture("_WaterMapShoreFix") != null && mat.GetVector("_WaterMapShoreFixUV").x > 0)
+            };
+        }
+
+        internal static void SetMobileKeywords(Material mat){
+            bool mobile = WaterMobile.IsMobile(mat);
+            // Off mobile targets no shader declares them, and IsKeywordEnabled doesn't see undeclared keywords
+            var enabled = new HashSet<string>(mat.shaderKeywords);
+            foreach (var feature in GetMobileFeatures(mat)){
+                bool on = mobile && feature.on;
+                if (enabled.Contains(feature.keyword) != on)
+                    MGUI.SetKeyword(mat, feature.keyword, on);
+            }
+        }
+
+        // The most textures Water Mobile's surface pass reads on mobile, lightmapped
+        internal static int GetMobileTextureCount(Material mat){
+            // Reflection probe or cubemap, normal maps, base color and water map
+            int count = mat.IsKeywordEnabled("_NORMALMAP_FLIPBOOK_ON") ? 4 : 5;
+            count += mat.IsKeywordEnabled("BAKERY_SH") ? 4 : mat.IsKeywordEnabled("BAKERY_RNM") ? 3 : 2;
+            if (mat.IsKeywordEnabled("_REFLECTIONS_MIRROR_ON"))
+                count += 2;
+            if (mat.IsKeywordEnabled("_VERT_FLIPBOOK_ON"))
+                count++;
+            if (mat.IsKeywordEnabled("_LIGHTVOLUMES_ON"))
+                count += 4;
+            if (!mat.IsKeywordEnabled("_OPAQUE_MODE_ON"))
+                count++;
+            foreach (var feature in GetMobileFeatures(mat)){
+                if (feature.on)
+                    count += feature.textures;
+            }
+            return count;
         }
 
         // Every [Toggle(KEYWORD)] keyword follows its tickbox

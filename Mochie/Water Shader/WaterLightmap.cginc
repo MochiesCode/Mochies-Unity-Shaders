@@ -60,16 +60,18 @@ float2 GetShoreFixLightmapUV(float2 lightmapUV, float2 rest){
     float2 lx = ddx(lightmapUV), ly = ddy(lightmapUV);
     float2 rx = ddx(rest), ry = ddy(rest);
     float2 uv = rest * _WaterMapShoreFixUV.xy + _WaterMapShoreFixUV.zw;
-    [branch]
-    if (_WaterMapShoreFixUV.x > 0 && all(saturate(uv) == uv)){
-        float2 offset = _WaterMapShoreFix.SampleLevel(water_trilinear_clamp_sampler, uv, 0).xy;
-        float det = rx.x * ry.y - ry.x * rx.y;
-        // Seen edge on, the rest position's steps across the screen nearly line up and the lightmap's change per meter is lost
-        if (abs(det) > 0.001 * length(rx) * length(ry)){
-            float2 steps = float2(ry.y * offset.x - ry.x * offset.y, rx.x * offset.y - rx.y * offset.x) / det;
-            lightmapUV += lx * steps.x + ly * steps.y;
+    #if !defined(WATER_TEXTURE_KEYWORDS) || defined(_SHORE_FIX_ON)
+        [branch]
+        if (_WaterMapShoreFixUV.x > 0 && all(saturate(uv) == uv)){
+            float2 offset = _WaterMapShoreFix.SampleLevel(water_trilinear_clamp_sampler, uv, 0).xy;
+            float det = rx.x * ry.y - ry.x * rx.y;
+            // Seen edge on, the rest position's steps across the screen nearly line up and the lightmap's change per meter is lost
+            if (abs(det) > 0.001 * length(rx) * length(ry)){
+                float2 steps = float2(ry.y * offset.x - ry.x * offset.y, rx.x * offset.y - rx.y * offset.x) / det;
+                lightmapUV += lx * steps.x + ly * steps.y;
+            }
         }
-    }
+    #endif
     return lightmapUV;
 }
 

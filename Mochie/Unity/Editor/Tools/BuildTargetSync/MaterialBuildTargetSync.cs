@@ -10,8 +10,9 @@ namespace Mochie {
 
     public class MaterialBuildTargetSync : IActiveBuildTargetChanged {
 
-        // A new name when the sync does more, so projects already on a mobile target sync again (2: water materials swap to Water Mobile)
-        const string SyncedForMobileKey = "Mochie.MaterialsSyncedForMobile2";
+        // A new name when the sync does more, so projects already on a mobile target sync again (2: water materials swap to Water Mobile,
+        // 3: Water Mobile's texture keywords)
+        const string SyncedForMobileKey = "Mochie.MaterialsSyncedForMobile3";
 
         public int callbackOrder => 0;
 
@@ -103,7 +104,7 @@ namespace Mochie {
         static string GetBuildTargetState(Material mat){
             string Float(string name) => mat.HasProperty(name) ? mat.GetFloat(name).ToString() : "";
             return $"{mat.shader.name} {mat.GetShaderPassEnabled("GrabPass")} {mat.GetShaderPassEnabled("Always")} {mat.GetShaderPassEnabled("ForwardBase")} " +
-                $"{mat.renderQueue} {Float("_SrcBlend")} {Float("_DstBlend")}";
+                $"{mat.renderQueue} {Float("_SrcBlend")} {Float("_DstBlend")} {string.Join(" ", mat.shaderKeywords)}";
         }
 
         static int VariantDepth(Material mat){

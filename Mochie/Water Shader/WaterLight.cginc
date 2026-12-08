@@ -109,13 +109,15 @@ float3 SampleReflectionProbes(float3 pos, float3 dir, float roughness){
     roughness = roughness * (1.7 - 0.7 * roughness);
     float3 dir0 = BoxProjection(dir, pos, unity_SpecCube0_ProbePosition, unity_SpecCube0_BoxMin.xyz, unity_SpecCube0_BoxMax.xyz);
     float3 col = DecodeHDR(UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, dir0, roughness * UNITY_SPECCUBE_LOD_STEPS), unity_SpecCube0_HDR);
-    float blend = unity_SpecCube0_BoxMin.w;
-    [branch]
-    if (blend < 0.99999){
-        float3 dir1 = BoxProjection(dir, pos, unity_SpecCube1_ProbePosition, unity_SpecCube1_BoxMin.xyz, unity_SpecCube1_BoxMax.xyz);
-        float3 col1 = DecodeHDR(UNITY_SAMPLE_TEXCUBE_SAMPLER_LOD(unity_SpecCube1, unity_SpecCube0, dir1, roughness * UNITY_SPECCUBE_LOD_STEPS), unity_SpecCube1_HDR);
-        col = lerp(col1, col, blend);
-    }
+    #if defined(UNITY_SPECCUBE_BLENDING)
+        float blend = unity_SpecCube0_BoxMin.w;
+        [branch]
+        if (blend < 0.99999){
+            float3 dir1 = BoxProjection(dir, pos, unity_SpecCube1_ProbePosition, unity_SpecCube1_BoxMin.xyz, unity_SpecCube1_BoxMax.xyz);
+            float3 col1 = DecodeHDR(UNITY_SAMPLE_TEXCUBE_SAMPLER_LOD(unity_SpecCube1, unity_SpecCube0, dir1, roughness * UNITY_SPECCUBE_LOD_STEPS), unity_SpecCube1_HDR);
+            col = lerp(col1, col, blend);
+        }
+    #endif
     return col;
 }
 

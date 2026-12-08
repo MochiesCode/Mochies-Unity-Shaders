@@ -239,6 +239,7 @@ namespace Mochie {
                 if (mat.HasProperty("_WaterMapShoreFix")){
                     mat.SetTexture("_WaterMapShoreFix", shoreFix);
                     mat.SetVector("_WaterMapShoreFixUV", shoreFix != null ? shoreFixUV : Vector4.zero);
+                    WaterGUI.SetMobileKeywords(mat);
                 }
                 if (mat.HasProperty("_WaterMapHeights")){
                     mat.SetTexture("_WaterMapHeights", heights);

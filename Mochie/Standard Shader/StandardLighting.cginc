@@ -258,16 +258,19 @@ float3 EvaluateLightVolume(float3 normal, out float3 back){
 #endif
 
 #if defined(_LIGHTVOLUMES_ON)
+float3 GetLightVolumeF0(InputData id){
+    #if defined(_WORKFLOW_SPECULAR_ON)
+        return id.specular.rgb;
+    #else
+        return lerp(0.04, id.baseColor, id.metallic);
+    #endif
+}
+
 float3 GetLightVolumeHighlight(InputData id, float3 viewDir){
     float3 highlight = 0;
     [branch]
-    if (_LightVolumeSpecularity == 1){
-        #if defined(_WORKFLOW_SPECULAR_ON)
-            highlight = LightVolumeSpecularDominant(id.specular.rgb, 1-id.roughness, id.normal, viewDir, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b);
-        #else
-            highlight = LightVolumeSpecularDominant(id.baseColor, 1-id.roughness, id.metallic, id.normal, viewDir, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b);
-        #endif
-    }
+    if (_LightVolumeSpecularity != 0)
+        highlight = LightVolumeSpecularDominant(GetLightVolumeF0(id), 1-id.roughness, id.normal, viewDir, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b);
     return highlight;
 }
 #endif
@@ -276,8 +279,12 @@ float3 GetSH(v2f i, InputData id, float3 viewDir, out float3 back){
     #if defined(_LIGHTVOLUMES_ON)
         [branch]
         if (_UdonLightVolumeEnabled == 1 && _LightVolumesToggle == 1){
-            LightVolumeSH(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, i.normal*_LightVolumeBias, id.normal, lightVolumeShading);
-            lvSpec = GetLightVolumeHighlight(id, viewDir);
+            #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
+                LightVolumeSHSpecular(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, lvSpec, GetLightVolumeF0(id), 1-id.roughness, id.normal, viewDir, i.normal*_LightVolumeBias, lightVolumeShading);
+            #else
+                LightVolumeSH(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, i.normal*_LightVolumeBias, id.normal, lightVolumeShading);
+                lvSpec = GetLightVolumeHighlight(id, viewDir);
+            #endif
             float3 lvBack;
             float3 lvSH = EvaluateLightVolume(id.normal, lvBack);
             [branch]
@@ -400,8 +407,12 @@ void GetIndirectLighting(v2f i, InputData id, float3 viewDir, inout float3 indir
             #if defined(_LIGHTVOLUMES_ON)
                 [branch]
                 if (_UdonLightVolumeEnabled == 1 && _AdditiveLightVolumesToggle == 1 && _LightVolumesToggle == 1){
-                    LightVolumeAdditiveSH(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, i.normal*_LightVolumeBias, id.normal, 1);
-                    lvSpec = GetLightVolumeHighlight(id, viewDir);
+                    #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
+                        LightVolumeAdditiveSHSpecular(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, lvSpec, GetLightVolumeF0(id), 1-id.roughness, id.normal, viewDir, i.normal*_LightVolumeBias, 1);
+                    #else
+                        LightVolumeAdditiveSH(i.worldPos, lightVolumeL0, lightVolumeL1r, lightVolumeL1g, lightVolumeL1b, i.normal*_LightVolumeBias, id.normal, 1);
+                        lvSpec = GetLightVolumeHighlight(id, viewDir);
+                    #endif
                     float3 unusedBack;
                     indirectCol += EvaluateLightVolume(id.normal, unusedBack) * _AdditiveLightVolumeStrength;
                 }

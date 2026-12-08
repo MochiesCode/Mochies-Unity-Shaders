@@ -63,21 +63,23 @@ float _VertexOffsetMaskStrength;
 
 float GetWaveMask(float2 rest){
     float mask = 1;
-    [branch]
-    if (_VertexOffsetMaskStrength > 0 && _VertexOffsetMask_TexelSize.z > 4){
-        float2 meshXZ = rest;
-        if (IsWorldSpace()){
-            #if defined(WATER_AREA_FIELD_INCLUDED)
-                float4 p = float4(rest.x, 0, rest.y, 1);
-                meshXZ = float2(dot(_WaterWorldToObject0, p), dot(_WaterWorldToObject2, p));
-            #else
-                meshXZ = mul(unity_WorldToObject, float4(rest.x, 0, rest.y, 1)).xz;
-            #endif
+    #if !defined(WATER_TEXTURE_KEYWORDS) || defined(_WAVE_MASK_ON)
+        [branch]
+        if (_VertexOffsetMaskStrength > 0 && _VertexOffsetMask_TexelSize.z > 4){
+            float2 meshXZ = rest;
+            if (IsWorldSpace()){
+                #if defined(WATER_AREA_FIELD_INCLUDED)
+                    float4 p = float4(rest.x, 0, rest.y, 1);
+                    meshXZ = float2(dot(_WaterWorldToObject0, p), dot(_WaterWorldToObject2, p));
+                #else
+                    meshXZ = mul(unity_WorldToObject, float4(rest.x, 0, rest.y, 1)).xz;
+                #endif
+            }
+            float2 uv = float2(dot(_RestToUV0.xyz, float3(meshXZ, 1)), dot(_RestToUV1.xyz, float3(meshXZ, 1)));
+            float4 tex = MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_VertexOffsetMask, water_trilinear_repeat_sampler, uv * _VertexOffsetMask_ST.xy + _VertexOffsetMask_ST.zw, 0);
+            mask = lerp(1, ChannelCheck(tex, _VertexOffsetMaskChannel), _VertexOffsetMaskStrength);
         }
-        float2 uv = float2(dot(_RestToUV0.xyz, float3(meshXZ, 1)), dot(_RestToUV1.xyz, float3(meshXZ, 1)));
-        float4 tex = MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_VertexOffsetMask, water_trilinear_repeat_sampler, uv * _VertexOffsetMask_ST.xy + _VertexOffsetMask_ST.zw, 0);
-        mask = lerp(1, ChannelCheck(tex, _VertexOffsetMaskChannel), _VertexOffsetMaskStrength);
-    }
+    #endif
     return mask;
 }
 
@@ -202,8 +204,10 @@ float2x2 GetSurfaceUVPerMeter(float restHeight, out float2 uvAtOrigin){
 #endif
 
 float2 WarpWavePos(float2 pos){
-    if (_WaveWarpStrength > 0 && _TANoiseTex_TexelSize.z >= 64)
-        pos += (tanoise3(float3(pos * _WaveWarpScale, GetTime().y * _WaveWarpSpeed)).xy * 2 - 1) * _WaveWarpStrength;
+    #if !defined(WATER_MOBILE)
+        if (_WaveWarpStrength > 0 && _TANoiseTex_TexelSize.z >= 64)
+            pos += (tanoise3(float3(pos * _WaveWarpScale, GetTime().y * _WaveWarpSpeed)).xy * 2 - 1) * _WaveWarpStrength;
+    #endif
     return pos;
 }
 

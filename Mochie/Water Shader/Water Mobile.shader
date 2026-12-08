@@ -3,7 +3,7 @@
 
 Shader "Mochie/Water Mobile" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20002
 
         // Base
         _Color("Surface Tint", Color) = (1,1,1,1)
@@ -121,7 +121,7 @@ Shader "Mochie/Water Mobile" {
         // Light Volumes
         [Toggle(_LIGHTVOLUMES_ON)]_LightVolumesToggle("Light Volumes", Int) = 0
         _LightVolumeStrength("Light Volume Strength", Range(0,1)) = 1
-        [ToggleUI]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
+        [Enum(Off,0, Combined,1, Per Light,2)]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
         _LightVolumeSpecularityStrength("Light Volume Specularity Strength", Float) = 1
         _LightVolumeBias("Light Volume Bias", Float) = 0
 
@@ -331,6 +331,9 @@ Shader "Mochie/Water Mobile" {
             #pragma multi_compile_instancing
             #pragma target 3.5
             #define WATER_DEPTH_PASS
+            #if defined(SHADER_API_MOBILE)
+                #pragma shader_feature_local _WAVE_MASK_ON
+            #endif
             #define WATER_MOBILE
             #include "WaterDefines.cginc"
             #include "WaterVert.cginc"
@@ -352,6 +355,9 @@ Shader "Mochie/Water Mobile" {
             #pragma shader_feature_local _VERT_FLIPBOOK_ON
             #pragma multi_compile_instancing
             #pragma target 3.5
+            #if defined(SHADER_API_MOBILE)
+                #pragma shader_feature_local _WAVE_MASK_ON
+            #endif
             #define WATER_MOBILE
             #include "WaterDefines.cginc"
             #include "WaterVert.cginc"
@@ -376,11 +382,23 @@ Shader "Mochie/Water Mobile" {
             #pragma shader_feature_local _ _REFLECTIONS_MANUAL_ON _REFLECTIONS_MIRROR_ON
             #pragma shader_feature_local BAKERY_LMSPEC
             #pragma shader_feature_local _LIGHTVOLUMES_ON
+            #pragma shader_feature_local _LIGHTVOLUMES_PERLIGHT_ON
             #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
             #pragma shader_feature_local _VERT_FLIPBOOK_ON
             #pragma shader_feature_local _NORMALMAP_FLIPBOOK_ON
             #pragma multi_compile_instancing
             #pragma target 3.5
+            #if defined(SHADER_API_MOBILE)
+                #pragma shader_feature_local _FOAM_ON
+                #pragma shader_feature_local _FLOW_ON
+                #pragma shader_feature_local _RAIN_ON
+                #pragma shader_feature_local _ROUGHNESS_MAP_ON
+                #pragma shader_feature_local _METALLIC_MAP_ON
+                #pragma shader_feature_local _WAVE_MASK_ON
+                #pragma shader_feature_local _EMISSION_ON
+                #pragma shader_feature_local _AUDIOLINK_ON
+                #pragma shader_feature_local _SHORE_FIX_ON
+            #endif
             #define WATER_MOBILE
             #include "WaterDefines.cginc"
             #include "WaterVert.cginc"
@@ -404,6 +422,14 @@ Shader "Mochie/Water Mobile" {
             #pragma shader_feature_local _NORMALMAP_FLIPBOOK_ON
             #pragma multi_compile_instancing
             #pragma target 3.5
+            #if defined(SHADER_API_MOBILE)
+                #pragma shader_feature_local _FOAM_ON
+                #pragma shader_feature_local _FLOW_ON
+                #pragma shader_feature_local _RAIN_ON
+                #pragma shader_feature_local _ROUGHNESS_MAP_ON
+                #pragma shader_feature_local _METALLIC_MAP_ON
+                #pragma shader_feature_local _WAVE_MASK_ON
+            #endif
             #define WATER_MOBILE
             #include "WaterDefines.cginc"
             #include "WaterVert.cginc"
@@ -424,6 +450,9 @@ Shader "Mochie/Water Mobile" {
             #pragma target 3.5
             #define WATER_DEPTH_PASS
             #define WATER_SHADOW_PASS
+            #if defined(SHADER_API_MOBILE)
+                #pragma shader_feature_local _WAVE_MASK_ON
+            #endif
             #define WATER_MOBILE
             #include "WaterDefines.cginc"
             #include "WaterVert.cginc"

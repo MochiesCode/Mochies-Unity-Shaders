@@ -2,7 +2,7 @@
 
 Shader "Mochie/Uber" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20002
         
         //----------------------------
         // BASE
@@ -556,7 +556,7 @@ Shader "Mochie/Uber" {
         //----------------------------
         [ToggleUI]_LightVolumesToggle("Light Volume Toggle", Int) = 1
         _LightVolumeStrength("Light Volume Strength", Range(0,1)) = 1
-        [ToggleUI]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
+        [Enum(Off,0, Combined,1, Per Light,2)]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
         _LightVolumeSpecularityStrength("Light Volume Specularity Strength", Float) = 1
         _LightVolumeBias("Light Volume Bias", Float) = 0
 
@@ -675,6 +675,7 @@ Shader "Mochie/Uber" {
             #pragma shader_feature_local _CUBEMAP_REFLECTIONS_ON
             #pragma shader_feature_local _REFLECTIONS_ON
             #pragma shader_feature_local _SPECULAR_ON
+            #pragma shader_feature_local _LIGHTVOLUMES_PERLIGHT_ON
             #pragma shader_feature_local _PACKED_MASKING_ON
             #pragma shader_feature_local _SEPARATE_MASKING_ON
             #pragma shader_feature_local _FILTERING_ON

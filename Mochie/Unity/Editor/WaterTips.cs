@@ -146,7 +146,7 @@ namespace Mochie {
         public static GUIContent lightTex2Label = new GUIContent("Texture 2", "Light texture 2, intended for indirect light");
         public static GUIContent lightTex3Label = new GUIContent("Texture 3+", "Light texture 3 and above, intended for static lights");
         public static GUIContent lightmapSpecularLabel = new GUIContent("Lightmap Specular", "Adds a highlight from the directional lightmap's main light direction. Needs a directional lightmap: Bakery SH, RNM or MonoSH, or Unity's Directional mode.");
-        public static GUIContent lightVolumeSpecLabel = new GUIContent("Specular Highlights", "Specular highlights derived from VRC Light Volumes.");
+        public static GUIContent lightVolumeSpecLabel = new GUIContent("Specular Highlights", "Specular highlights derived from VRC Light Volumes.\n\nCombined:\nOne highlight for all the lights.\n\nPer Light:\nA highlight for each light. Costs more.");
         public static GUIContent lightVolumeBiasLabel = new GUIContent("Bias", "Offsets the sampling position of the light volume to help avoid light leaking.");
 
         // Lightmap Settings

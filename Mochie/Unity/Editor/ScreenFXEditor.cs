@@ -76,7 +76,7 @@ namespace Mochie {
                 { "Mix Line Opacity", "audio-link" },
         });
 
-        string versionLabel = "v1.24";
+        string versionLabel = "v1.24.1";
         
         // Commonly used strings
 

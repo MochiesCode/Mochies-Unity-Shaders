@@ -16,6 +16,14 @@ float2 _FlowMapScale, _BlendNoiseScale;
 MOCHIE_DECLARE_TEX2D_NOSAMPLER(_FlowMap);
 MOCHIE_DECLARE_TEX2D_NOSAMPLER(_BlendNoise);
 
+bool IsFlowOn(){
+    #if defined(WATER_TEXTURE_KEYWORDS) && !defined(_FLOW_ON)
+        return false;
+    #else
+        return _FlowToggle == 1;
+    #endif
+}
+
 // Two-phase flow (Vlachos 2010): a flowing layer reads at two offsets that slide along the flow and fade into each other, half
 // a cycle apart
 struct WaterFlow {
@@ -209,6 +217,14 @@ MOCHIE_DECLARE_TEX2D_NOSAMPLER(_FoamTex2);
 MOCHIE_DECLARE_TEX2D_NOSAMPLER(_FoamNoiseTex);
 MOCHIE_DECLARE_TEX2D_NOSAMPLER(_FoamMap);
 
+bool IsFoamOn(){
+    #if defined(WATER_TEXTURE_KEYWORDS) && !defined(_FOAM_ON)
+        return false;
+    #else
+        return _FoamToggle == 1;
+    #endif
+}
+
 struct WaterFoam {
     float cover;
     // How much light the foam holds back from the side facing away from it, 0 to 1
@@ -315,8 +331,10 @@ WaterFoam GetFoam(float cover, float2 uv, float2 slope, bool flowing, WaterFlow 
     [branch]
     if (cover > 0.05){
         cover = (cover - 0.05) / 0.95;
-        float noise = dot(MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(_FoamNoiseTex, sampler_NormalMap0, noiseUV, noiseDx, noiseDy).rgb, 1.0 / 3);
-        cover *= lerp(1, noise, _FoamNoiseTexStrength);
+        #if !defined(WATER_MOBILE)
+            float noise = dot(MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(_FoamNoiseTex, sampler_NormalMap0, noiseUV, noiseDx, noiseDy).rgb, 1.0 / 3);
+            cover *= lerp(1, noise, _FoamNoiseTexStrength);
+        #endif
         // The strands ride the ripples, more where the coverage is thin, and still from Sway Threshold up (never, above 1). The coverage's noise stays put
         float thin = saturate(1 - cover / max(_FoamSwayThreshold, 0.001));
         thin *= thin;
@@ -375,6 +393,22 @@ float4 _EmissionColor, _EmissionMap_ST;
 float2 _EmissionMapScroll;
 MOCHIE_DECLARE_TEX2D_NOSAMPLER(_EmissionMap);
 
+bool IsEmissionOn(){
+    #if defined(WATER_TEXTURE_KEYWORDS) && !defined(_EMISSION_ON)
+        return false;
+    #else
+        return _EmissionToggle == 1;
+    #endif
+}
+
+bool IsAudioLinkOn(){
+    #if defined(WATER_TEXTURE_KEYWORDS) && !defined(_AUDIOLINK_ON)
+        return false;
+    #else
+        return _AudioLink == 1;
+    #endif
+}
+
 float GetAudioLinkBand(int band){
     float level = 0;
     if (AudioLinkIsAvailable())
@@ -386,7 +420,7 @@ float3 GetEmission(float2 uv, float2 distortion, bool flowing, WaterFlow f){
     float2 emissionUV = TRANSFORM_TEX(uv, _EmissionMap) + _EmissionMapScroll * GetTime().y * 0.1 + distortion * _EmissionDistortionStrength;
     float3 emission = SampleLayer(_EmissionMap, emissionUV, flowing && _EmissionFlowToggle == 1, f, false).rgb * _EmissionColor.rgb;
     [branch]
-    if (_AudioLink == 1)
+    if (IsAudioLinkOn())
         emission *= lerp(1, GetAudioLinkBand(_AudioLinkBand), _AudioLinkStrength);
     return emission;
 }
@@ -395,6 +429,14 @@ float3 GetEmission(float2 uv, float2 distortion, bool flowing, WaterFlow f){
 float _RainToggle, _RippleScale, _RippleSpeed, _RippleStr, _RippleSize, _RippleDensity;
 float4 _RippleMask_ST, _RippleMask_TexelSize;
 MOCHIE_DECLARE_TEX2D_NOSAMPLER(_RippleMask);
+
+bool IsRainOn(){
+    #if defined(WATER_TEXTURE_KEYWORDS) && !defined(_RAIN_ON)
+        return false;
+    #else
+        return _RainToggle == 1;
+    #endif
+}
 
 float3 GetRainNormal(float2 uv){
     float mask = 1;

@@ -37,26 +37,46 @@
 
 #if UNITY_SINGLE_PASS_STEREO
 
+// Not unity_StereoScaleOffset, VRChat's fragment shaders can read the left eye's in the right eye
+float4 GetEyeScaleOffset(){
+    return float4(0.5, 1, 0.5 * unity_StereoEyeIndex, 0);
+}
+
 float2 ScreenUVToEyeUV(float2 uv){
-    float4 scaleOffset = unity_StereoScaleOffset[unity_StereoEyeIndex];
+    float4 scaleOffset = GetEyeScaleOffset();
     return (uv - scaleOffset.zw) / scaleOffset.xy;
 }
 
 float2 EyeUVToScreenUV(float2 uv){
-    float4 scaleOffset = unity_StereoScaleOffset[unity_StereoEyeIndex];
+    float4 scaleOffset = GetEyeScaleOffset();
     return uv * scaleOffset.xy + scaleOffset.zw;
 }
 
 float2 EyeUVOffsetToScreenUV(float2 offset){
-    return offset * unity_StereoScaleOffset[unity_StereoEyeIndex].xy;
+    return offset * GetEyeScaleOffset().xy;
 }
 
 float2 ClampScreenUVToEye(float2 uv){
-    float4 scaleOffset = unity_StereoScaleOffset[unity_StereoEyeIndex];
+    float4 scaleOffset = GetEyeScaleOffset();
     float halfTexel = 0.5 * scaleOffset.x / _ScreenParams.x;
     uv.x = clamp(uv.x, scaleOffset.z + halfTexel, scaleOffset.z + scaleOffset.x - halfTexel);
     return uv;
 }
+
+// ComputeGrabScreenPos for fragment shaders
+float4 EyeGrabScreenPos(float4 pos){
+    float4 o = pos * 0.5;
+    #if UNITY_UV_STARTS_AT_TOP
+        o.y = -o.y;
+    #endif
+    o.xy += o.w;
+    float4 scaleOffset = GetEyeScaleOffset();
+    o.xy = o.xy * scaleOffset.xy + scaleOffset.zw * pos.w;
+    o.zw = pos.zw;
+    return o;
+}
+
+#define MOCHIE_GRAB_SCREEN_POS(pos) EyeGrabScreenPos(pos)
 
 #else
 
@@ -64,6 +84,8 @@ float2 ScreenUVToEyeUV(float2 uv){ return uv; }
 float2 EyeUVToScreenUV(float2 uv){ return uv; }
 float2 EyeUVOffsetToScreenUV(float2 offset){ return offset; }
 float2 ClampScreenUVToEye(float2 uv){ return uv; }
+
+#define MOCHIE_GRAB_SCREEN_POS(pos) ComputeGrabScreenPos(pos)
 
 #endif // UNITY_SINGLE_PASS_STEREO
 

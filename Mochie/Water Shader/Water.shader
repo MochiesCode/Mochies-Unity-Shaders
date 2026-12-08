@@ -2,7 +2,7 @@
 
 Shader "Mochie/Water" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20001
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20002
 
         // Base
         _Color("Surface Tint", Color) = (1,1,1,1)
@@ -120,7 +120,7 @@ Shader "Mochie/Water" {
         // Light Volumes
         [Toggle(_LIGHTVOLUMES_ON)]_LightVolumesToggle("Light Volumes", Int) = 0
         _LightVolumeStrength("Light Volume Strength", Range(0,1)) = 1
-        [ToggleUI]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
+        [Enum(Off,0, Combined,1, Per Light,2)]_LightVolumeSpecularity("Light Volume Specularity", Int) = 0
         _LightVolumeSpecularityStrength("Light Volume Specularity Strength", Float) = 1
         _LightVolumeBias("Light Volume Bias", Float) = 0
 
@@ -491,6 +491,7 @@ Shader "Mochie/Water" {
             #pragma shader_feature_local LTCGI
             #pragma shader_feature_local _AREALIT_ON
             #pragma shader_feature_local _LIGHTVOLUMES_ON
+            #pragma shader_feature_local _LIGHTVOLUMES_PERLIGHT_ON
             #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
             #pragma shader_feature_local _VERT_FLIPBOOK_ON
             #pragma shader_feature_local _NORMALMAP_FLIPBOOK_ON

@@ -40,6 +40,8 @@ namespace Mochie {
         public static GUIContent heightmapLightmapLabel = new GUIContent("Apply Height Mapping", "Apply height mapping to lightmap UVs.");
         public static GUIContent contactHardeningLabel = new GUIContent("Contact Hardening", "Sharpens reflections at points of contact between box reflection probe bounds and geometry.");
         public static GUIContent lightVolumeSpecLabel = new GUIContent("Specular Highlights", "Specular highlights derived from VRC Light Volumes.");
+        public static GUIContent lightVolumeSpecModeLabel = new GUIContent("Specular Highlights", "Specular highlights derived from VRC Light Volumes.\n\nCombined:\nOne highlight for all the lights.\n\nPer Light:\nA highlight for each light. Costs more.");
+        public static readonly string[] lightVolumeSpecModes = {"Off", "Combined", "Per Light"};
         public static GUIContent lightVolumeBiasLabel = new GUIContent("Bias", "Offsets the sampling position of the light volume to help avoid light leaking.");
         public static GUIContent horizonAdjustmentLabel = new GUIContent("Horizon Adjustment", "Adjusts the strength of normal maps/rain ripples at sharper viewing angles to avoid artifacts.");
         public static GUIContent hueModeLabel = new GUIContent("Hue Mode", "HSV:\nStandard hue shift model.\n\nOklab:\nA more subtle, less saturated hue shift.");

@@ -61,8 +61,12 @@ namespace Mochie {
         }
 
         void DrawIdle(string version){
-            string text = "Mochie Pro " + version + " is for patrons only. It downloads into this project after you log in with Patreon.";
             string installed = ProDownloader.InstalledVersion();
+            if (ProDownloader.ProIsNewer){
+                Label("This project has Mochie Pro " + installed + ", but Mochie's Unity Shaders " + version + " is installed, and they need to be the same version. Update Mochie's Unity Shaders to " + installed + " in VCC or ALCOM.");
+                return;
+            }
+            string text = "Mochie Pro " + version + " is for patrons only. It downloads into this project after you log in with Patreon.";
             string has = "This project has Mochie Pro" + (installed != null ? " " + installed : "");
             if (ProDownloader.IsDevProject)
                 text += "\n\nThis is the Mochie Pro dev project, so it only tests the download and doesn't import anything.";

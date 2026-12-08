@@ -66,8 +66,9 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
             float LdotH = saturate(dot(ld.lightDir, halfVector));
             float NdotH = saturate(dot(id.normal, halfVector));
             float3 fresnelTerm = FresnelTerm(specularTint, LdotH) * energyCompensation;
-            float V = SmithJointGGXVisibilityTerm(ld.NdotL, NdotV, roughSq);
-            float D = GGXTerm(NdotH, roughSq);
+            float highlightRough = GetHighlightRoughness(id.roughness * id.roughness);
+            float V = SmithJointGGXVisibilityTerm(ld.NdotL, NdotV, highlightRough);
+            float D = GGXTerm(NdotH, highlightRough);
             float specularTerm = V * D * UNITY_PI;
             ld.specHighlightCol = _LightColor0.rgb * ld.atten * ld.NdotL * fresnelTerm * specularTerm * _SpecularHighlightStrength * GetHorizonFade(_WorldSpaceLightPos0.y);
             if (_SharpHighlights == 1)

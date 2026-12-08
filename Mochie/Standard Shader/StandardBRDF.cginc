@@ -215,8 +215,9 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
         [branch]
         if (highlights){
             half3 fresnelTerm = FresnelTerm(ld.specularTint, LdotH) * energyCompensation;
-            float V = SmithJointGGXVisibilityTerm(ld.NdotL, NdotV, roughSq);
-            float D = GGXTerm(NdotH, roughSq);
+            float highlightRough = GetHighlightRoughness(id.roughness * id.roughness);
+            float V = SmithJointGGXVisibilityTerm(ld.NdotL, NdotV, highlightRough);
+            float D = GGXTerm(NdotH, highlightRough);
             float specularTerm = V * D * UNITY_PI;
             #if defined(SHADER_API_MOBILE)
                 specularTerm = clamp(specularTerm, 0, 100);

@@ -653,17 +653,32 @@ float DisneyDiffuse(lighting l, masks m, float percepRough) {
     return dd;
 }
 
-float3 GetLightVolumeHighlight(lighting l, float3 albedo, float3 specCol, float smoothness, float metallic){
+float3 GetLightVolumeHighlight(lighting l, float3 worldPos, float3 albedo, float3 specCol, float smoothness, float metallic){
     float3 highlight = 0;
     #if defined(UNITY_PASS_FORWARDBASE)
         [branch]
-        if (_UdonLightVolumeEnabled == 1 && _LightVolumesToggle == 1 && _LightVolumeSpecularity == 1){
-            float3 L0 = SaturateLight(float3(probeSHAr.w, probeSHAg.w, probeSHAb.w));
+        if (_UdonLightVolumeEnabled == 1 && _LightVolumesToggle == 1 && _LightVolumeSpecularity != 0){
             #if defined(_SPECULAR_WORKFLOW_ON)
-                highlight = LightVolumeSpecularDominant(specCol, smoothness, l.normal, l.viewDir, L0, probeSHAr.xyz, probeSHAg.xyz, probeSHAb.xyz);
+                float3 f0 = specCol;
             #else
-                highlight = LightVolumeSpecularDominant(albedo, smoothness, metallic, l.normal, l.viewDir, L0, probeSHAr.xyz, probeSHAg.xyz, probeSHAb.xyz);
+                float3 f0 = lerp(0.04, albedo, metallic);
             #endif
+            float4 shAr = probeSHAr;
+            float4 shAg = probeSHAg;
+            float4 shAb = probeSHAb;
+            #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
+                [branch]
+                if (_UdonLightVolumeVersion >= VRCLV_MIN_SUPPORTED_VERSION){
+                    float3 lightL0 = 0, lightL1r = 0, lightL1g = 0, lightL1b = 0;
+                    LV_PointLightVolumeSHSpecular(worldPos, l.normal, l.viewDir, smoothness, f0, GetLightVolumeShading(), lightL0, lightL1r, lightL1g, lightL1b, highlight);
+                    highlight *= _LightVolumeStrength;
+                    shAr -= float4(lightL1r, lightL0.r) * _LightVolumeStrength;
+                    shAg -= float4(lightL1g, lightL0.g) * _LightVolumeStrength;
+                    shAb -= float4(lightL1b, lightL0.b) * _LightVolumeStrength;
+                }
+            #endif
+            float3 L0 = SaturateLight(float3(shAr.w, shAg.w, shAb.w));
+            highlight += LightVolumeSpecularDominant(f0, smoothness, l.normal, l.viewDir, L0, shAr.xyz, shAg.xyz, shAb.xyz);
             highlight *= _LightVolumeSpecularityStrength;
         }
     #endif
@@ -673,7 +688,7 @@ float3 GetLightVolumeHighlight(lighting l, float3 albedo, float3 specCol, float 
 float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, float3 specCol, float3 reflCol, float omr, float smoothness, float3 atten, float metallic, float scatterAtten){
     float percepRough = 1-smoothness;
     float brdfRoughness = percepRough * percepRough;
-    brdfRoughness = lerp(0.02, 1, brdfRoughness);
+    brdfRoughness = GetHighlightRoughness(brdfRoughness);
     float specRough = lerp(brdfRoughness, _SpecRough, _SpecUseRough);
 
     float3 subsurfCol = 0;
@@ -693,6 +708,8 @@ float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, 
         }
     #endif
 
+    float diffuseTerm = DisneyDiffuse(l, m, percepRough);
+    float3 specLight = l.indirectCol + (l.directCol + l.vLightCol) * diffuseTerm;
     float3 specAtten = atten;
     #if FORWARD_PASS
         [branch]
@@ -708,7 +725,6 @@ float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, 
     l.directCol = lerp(l.rampShadeCol, l.directCol, atten);
     l.directCol += l.vLightCol;
 
-    float diffuseTerm = DisneyDiffuse(l, m, percepRough);
     float3 lighting = l.indirectCol + l.directCol * diffuseTerm;
     float3 specular = 0;
     float3 reflections = 0;
@@ -720,7 +736,7 @@ float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, 
         [branch]
         if (!(!l.lightEnv && _RealtimeSpec == 1))
         #endif
-            specular = lerp(lighting, 1, _ManualSpecBright) * GetToonSpecTerm(l, specRough) * _SpecStr * m.specularMask * _SpecCol * specAtten;
+            specular = lerp(specLight, 1, _ManualSpecBright) * GetToonSpecTerm(l, specRough) * _SpecStr * m.specularMask * _SpecCol * specAtten;
     #elif defined(_SPECULAR_ON)
         #if !ADDITIVE_PASS
         if (!(!l.lightEnv && _RealtimeSpec == 1)){
@@ -729,12 +745,12 @@ float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, 
             float3 fresnelTerm = 1;
             float3 specularTerm = 1;
             [branch]
-            if (l.lightEnv || !(_UdonLightVolumeEnabled == 1 && _LightVolumeSpecularity == 1 && _LightVolumesToggle == 1)){
+            if (l.lightEnv || !(_UdonLightVolumeEnabled == 1 && _LightVolumeSpecularity != 0 && _LightVolumesToggle == 1)){
                 float3 specBiasCol = lerp(specCol, albedo, _SpecBiasOverride*_SpecBiasOverrideToggle);
                 GetSpecFresTerm(i, l, m, specularTerm, fresnelTerm, specBiasCol, specRough, _SharpSpecStr);
-                specular = lerp(lighting, 1, _ManualSpecBright) * specularTerm * fresnelTerm * m.specularMask * _SpecCol * specAtten;
+                specular = lerp(specLight, 1, _ManualSpecBright) * specularTerm * fresnelTerm * m.specularMask * _SpecCol * specAtten;
             }
-            specular += GetLightVolumeHighlight(l, albedo.rgb, specCol, smoothness, metallic) * _SpecCol;
+            specular += GetLightVolumeHighlight(l, i.worldPos, albedo.rgb, specCol, smoothness, metallic) * _SpecCol;
             [branch]
             if (_SharpSpecular == 1)
                 specular = floor(specular * _SharpSpecStr) / _SharpSpecStr;

@@ -28,13 +28,17 @@ SurfaceMaterial GetSurfaceMaterial(float2 uv, float2 distortion, bool flowing, W
         m.baseColor *= SampleLayer(_MainTex, baseUV, flowing && _BaseColorFlowToggle == 1, f, _BaseColorStochasticToggle == 1).rgb;
     }
     m.roughness = _Roughness;
-    [branch]
-    if (_RoughnessMap_TexelSize.z > 4)
-        m.roughness *= SampleLayer(_RoughnessMap, TRANSFORM_TEX(uv, _RoughnessMap), flowing && _RoughnessFlowToggle == 1, f, false).r;
+    #if !defined(WATER_TEXTURE_KEYWORDS) || defined(_ROUGHNESS_MAP_ON)
+        [branch]
+        if (_RoughnessMap_TexelSize.z > 4)
+            m.roughness *= SampleLayer(_RoughnessMap, TRANSFORM_TEX(uv, _RoughnessMap), flowing && _RoughnessFlowToggle == 1, f, false).r;
+    #endif
     m.metallic = _Metallic;
-    [branch]
-    if (_MetallicMap_TexelSize.z > 4)
-        m.metallic *= SampleLayer(_MetallicMap, TRANSFORM_TEX(uv, _MetallicMap), flowing && _MetallicFlowToggle == 1, f, false).r;
+    #if !defined(WATER_TEXTURE_KEYWORDS) || defined(_METALLIC_MAP_ON)
+        [branch]
+        if (_MetallicMap_TexelSize.z > 4)
+            m.metallic *= SampleLayer(_MetallicMap, TRANSFORM_TEX(uv, _MetallicMap), flowing && _MetallicFlowToggle == 1, f, false).r;
+    #endif
     m.opacity = _Opacity;
     [branch]
     if (_OpacityMask_TexelSize.z > 4)
@@ -96,14 +100,14 @@ WaterPixel GetWaterPixel(v2f i, bool isFrontFace){
     p.binormal = normalize(WaveVectorToWorld(s.binormal));
     float3 waveNormal = normalize(cross(p.binormal, p.tangent)) * handedness;
     p.uv = GetTextureUV(i);
-    p.flowing = _FlowToggle == 1;
+    p.flowing = IsFlowOn();
     p.flow = (WaterFlow)0;
     [branch]
     if (p.flowing)
         p.flow = GetFlow(GetFlowUV(i), p.uv, rest);
     p.detail = GetDetailNormal(p.uv, p.flowing && _NormalFlowToggle == 1, p.flow);
     [branch]
-    if (_RainToggle == 1)
+    if (IsRainOn())
         p.detail = BlendNormals(p.detail, GetRainNormal(p.uv));
     p.normal = normalize(-p.detail.x * p.tangent - p.detail.y * p.binormal + p.detail.z * waveNormal);
     p.m = GetSurfaceMaterial(p.uv, p.detail.xy, p.flowing, p.flow);
@@ -131,7 +135,7 @@ WaterPixel GetWaterPixel(v2f i, bool isFrontFace){
     // Foam, which roughens the surface under it
     p.foam = (WaterFoam)0;
     [branch]
-    if (_FoamToggle == 1){
+    if (IsFoamOn()){
         float placed = 0;
         [branch]
         if (_PlacedFoamToggle == 1)
@@ -197,6 +201,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     // Lightmaps and Light Volumes: their SH at the pixel takes the probes' place in the same split into sun and sky. Lightmapped
     // water takes the additive volumes on top of the lightmap, like other lightmapped surfaces
     float3 lvL0 = 0, lvL1r = 0, lvL1g = 0, lvL1b = 0;
+    float3 lvSpecular = 0;
     float localShare = 0;
     float3 lightmapLight = 0;
     #if defined(LIGHTMAP_ON)
@@ -207,7 +212,12 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
             [branch]
             if (LightVolumesEnabled() && _AdditiveLightVolumesToggle == 1){
                 float3 aL0, aL1r, aL1g, aL1b;
-                LightVolumeAdditiveSH(i.worldPos, aL0, aL1r, aL1g, aL1b, GetDrawFrame(i).xyz * _LightVolumeBias);
+                #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
+                    LightVolumeAdditiveSHSpecular(i.worldPos, aL0, aL1r, aL1g, aL1b, lvSpecular, f0, 1 - m.roughness, normal, viewDir, GetDrawFrame(i).xyz * _LightVolumeBias, 0);
+                    lvSpecular *= _AdditiveLightVolumeStrength;
+                #else
+                    LightVolumeAdditiveSH(i.worldPos, aL0, aL1r, aL1g, aL1b, GetDrawFrame(i).xyz * _LightVolumeBias);
+                #endif
                 lvL0 += aL0 * _AdditiveLightVolumeStrength;
                 lvL1r += aL1r * _AdditiveLightVolumeStrength;
                 lvL1g += aL1g * _AdditiveLightVolumeStrength;
@@ -222,7 +232,11 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         [branch]
         if (LightVolumesEnabled()){
             _LightVolumesActive = 1;
-            LightVolumeSH(i.worldPos, lvL0, lvL1r, lvL1g, lvL1b, GetDrawFrame(i).xyz * _LightVolumeBias);
+            #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
+                LightVolumeSHSpecular(i.worldPos, lvL0, lvL1r, lvL1g, lvL1b, lvSpecular, f0, 1 - m.roughness, normal, viewDir, GetDrawFrame(i).xyz * _LightVolumeBias, 0);
+            #else
+                LightVolumeSH(i.worldPos, lvL0, lvL1r, lvL1g, lvL1b, GetDrawFrame(i).xyz * _LightVolumeBias);
+            #endif
             localShare = _LightVolumeStrength;
         }
     #endif
@@ -267,7 +281,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         if (drop < 0)
             bend = GetCrestBendOffset(viewDir, normal, clamp(-drop * straightScale, 0, MAX_BEND_DEPTH));
         float4 straightGrab = i.uvGrab * (1 + straightScale);
-        float4 offsetGrab = ComputeGrabScreenPos(mul(UNITY_MATRIX_VP, float4(bend, 0)));
+        float4 offsetGrab = MOCHIE_GRAB_SCREEN_POS(mul(UNITY_MATRIX_VP, float4(bend, 0)));
         float2 bentUV = GrabPosToUV(straightGrab + offsetGrab);
         bentUV = GrabPosToUV(straightGrab + offsetGrab * GetShiftFit(baseUV, bentUV));
         grab = MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_GrabTexture, bentUV).rgb;
@@ -365,8 +379,13 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         }
         #if defined(_LIGHTVOLUMES_ON)
             [branch]
-            if (_LightVolumesActive == 1 && _LightVolumeSpecularity == 1)
-                sun += LightVolumeSpecularDominant(f0, 1 - m.roughness, normal, viewDir, lvL0, lvL1r, lvL1g, lvL1b) * _LightVolumeSpecularityStrength;
+            if (_LightVolumesActive == 1 && _LightVolumeSpecularity != 0){
+                #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
+                    sun += lvSpecular * _LightVolumeSpecularityStrength;
+                #else
+                    sun += LightVolumeSpecularDominant(f0, 1 - m.roughness, normal, viewDir, lvL0, lvL1r, lvL1g, lvL1b) * _LightVolumeSpecularityStrength;
+                #endif
+            }
         #endif
         #if defined(LTCGI)
             [branch]
@@ -417,7 +436,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
                 float3 window = SampleReflectionProbes(i.worldPos, windowDir, windowRoughness);
             #endif
             #if defined(WATER_SCREEN_READS)
-                float4 windowGrabPos = ComputeGrabScreenPos(UnityWorldToClipPos(i.worldPos + windowDir * 1000));
+                float4 windowGrabPos = MOCHIE_GRAB_SCREEN_POS(UnityWorldToClipPos(i.worldPos + windowDir * 1000));
                 float2 windowUV = windowGrabPos.xy / max(windowGrabPos.w, 0.00001);
                 float2 windowEyeUV = ScreenUVToEyeUV(windowUV);
                 float2 windowEdgeFade = saturate(min(windowEyeUV, 1 - windowEyeUV) * 10);
@@ -469,7 +488,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         col += foam.albedo * foamLight * foam.cover;
     }
     [branch]
-    if (_EmissionToggle == 1)
+    if (IsEmissionOn())
         col += GetEmission(uv, detail.xy, flowing, flow);
     WATER_PRO_DECAL_LIGHT(col, throughShare, p, GetDrawFrame(i).w, isFrontFace, light, viewDir, 1, 1, lvL0, lvL1r, lvL1g, lvL1b, localShare)
 

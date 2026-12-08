@@ -27,7 +27,7 @@ namespace Mochie {
             "Render Settings"
         }, 2, "Glass-Shader");
 
-        string versionLabel = "v1.16.1";
+        string versionLabel = "v1.17";
 
         // Shader Variant
         MaterialProperty _ShadingModel = null;
@@ -427,7 +427,7 @@ namespace Mochie {
                         MGUI.PropertyGroup(() => {
                             me.ShaderProperty(_LightVolumeStrength, Tips.strengthLabel);
                             MGUI.ToggleFloat(me, Tips.additiveLightVolumeLabel, _AdditiveLightVolumesToggle, _AdditiveLightVolumeStrength);
-                            MGUI.ToggleFloat(me, Tips.lightVolumeSpecLabel, _LightVolumeSpecularity, _LightVolumeSpecularityStrength);
+                            MGUI.PopupFloat(me, Tips.lightVolumeSpecModeLabel, _LightVolumeSpecularity, _LightVolumeSpecularityStrength, Tips.lightVolumeSpecModes);
                             me.ShaderProperty(_LightVolumeBias, Tips.lightVolumeBiasLabel);
                         });
                     });
@@ -576,6 +576,7 @@ namespace Mochie {
             MGUI.SetKeyword(mat, "_RAINMODE_RIPPLE", rain && rainMode == 1);
             MGUI.SetKeyword(mat, "_RAINMODE_AUTO", rain && rainMode == 2);
             MGUI.SetKeyword(mat, "_LIGHTVOLUMES_ON", mat.GetInt("_LightVolumesToggle") == 1);
+            MGUI.SetKeyword(mat, "_LIGHTVOLUMES_PERLIGHT_ON", mat.GetInt("_LightVolumesToggle") == 1 && mat.GetInt("_LightVolumeSpecularity") == 2);
             MGUI.SetKeyword(mat, "_AREALIT_ON", mat.GetInt("_AreaLitToggle") == 1);
             MGUI.SetKeyword(mat, "_OPAQUELIGHTS_OFF", mat.GetInt("_AreaLitToggle") == 1 && mat.GetInt("_OpaqueLights") == 0);
             MGUI.SetKeyword(mat, "LTCGI", mat.GetInt("_LTCGI") == 1);

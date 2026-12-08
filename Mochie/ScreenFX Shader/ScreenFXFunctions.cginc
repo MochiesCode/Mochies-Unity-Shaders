@@ -450,7 +450,7 @@ float2 GetRadialBlurCenter(){
     #else
         float3 forward = -UNITY_MATRIX_V._m20_m21_m22;
     #endif
-    float4 center = ComputeGrabScreenPos(mul(UNITY_MATRIX_VP, float4(forward, 0)));
+    float4 center = MOCHIE_GRAB_SCREEN_POS(mul(UNITY_MATRIX_VP, float4(forward, 0)));
     return center.xy / center.w;
 }
 
