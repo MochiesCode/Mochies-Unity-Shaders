@@ -2,7 +2,7 @@
 
 Shader "Mochie/Uber (Outline)" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20002
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20003
         //----------------------------
         // BASE
         //----------------------------

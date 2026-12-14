@@ -17,7 +17,7 @@ namespace Mochie {
             "Render Settings"
         }, 2, "LED-Screen-Shader");
 
-        string versionLabel = "v1.5.1";
+        string versionLabel = "v1.6";
 
         // Shader Variant
         MaterialProperty _ShadingModel = null;
@@ -130,6 +130,7 @@ namespace Mochie {
                         MGUI.TextureSO(me, _MetallicGlossMap, _MetallicGlossMap.textureValue);
                     });
                     MGUI.PropertyGroup(()=>{
+                        me.LightmapEmissionFlagsProperty(0, true, true);
                         me.ShaderProperty(_EmissionIntensity, Tips.emissionStrengthLabel);
                         me.ShaderProperty(_LightmapEmissionScale, Tips.lightmapEmissionStrengthLabel);
                         me.ShaderProperty(_BoostAmount, Tips.boostMultiplierLabel);
@@ -192,7 +193,6 @@ namespace Mochie {
             MGUI.SetKeyword(mat, "_METALLICGLOSSMAP", mat.GetTexture("_MetallicGlossMap"));
             MGUI.SetTimeSourceKeywords(mat);
             MGUI.SetKeyword(mat, "_EMISSION", true);
-            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             if (mat.HasProperty("_DFG") && mat.GetTexture("_DFG") == null)
                 mat.SetTexture("_DFG", AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath("a10c95bc318a7a444b0ea3229dd64b50")));
         }
@@ -222,6 +222,7 @@ namespace Mochie {
             if (fromOtherShader){
                 mat.SetInt("_BlendMode", 0);
                 mat.SetInt("_ZWrite", 1);
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                 if (oldShader == null || oldShader.FindPropertyIndex("_RGBSubPixelTex") < 0)
                     mat.SetTextureScale("_RGBSubPixelTex", new Vector2(1280, 720));
             }

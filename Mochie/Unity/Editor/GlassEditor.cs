@@ -27,7 +27,7 @@ namespace Mochie {
             "Render Settings"
         }, 2, "Glass-Shader");
 
-        string versionLabel = "v1.17";
+        string versionLabel = "v1.17.1";
 
         // Shader Variant
         MaterialProperty _ShadingModel = null;
@@ -575,6 +575,7 @@ namespace Mochie {
             MGUI.SetKeyword(mat, "_RAIN_ON", rain);
             MGUI.SetKeyword(mat, "_RAINMODE_RIPPLE", rain && rainMode == 1);
             MGUI.SetKeyword(mat, "_RAINMODE_AUTO", rain && rainMode == 2);
+            SetRainTextures(mat);
             MGUI.SetKeyword(mat, "_LIGHTVOLUMES_ON", mat.GetInt("_LightVolumesToggle") == 1);
             MGUI.SetKeyword(mat, "_LIGHTVOLUMES_PERLIGHT_ON", mat.GetInt("_LightVolumesToggle") == 1 && mat.GetInt("_LightVolumeSpecularity") == 2);
             MGUI.SetKeyword(mat, "_AREALIT_ON", mat.GetInt("_AreaLitToggle") == 1);
@@ -591,6 +592,10 @@ namespace Mochie {
             MGUI.SetTimeSourceKeywords(mat);
             if (mat.HasProperty("_DFG") && mat.GetTexture("_DFG") == null)
                 mat.SetTexture("_DFG", AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath("a10c95bc318a7a444b0ea3229dd64b50")));
+        }
+
+        public static void SetRainTextures(Material mat){
+            MGUI.SetRainTextures(mat, mat.GetInt("_RainToggle") == 1 && mat.GetInt("_RainMode") != 1);
         }
 
         static bool SSRCanShow(Material mat){

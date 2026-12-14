@@ -705,7 +705,9 @@ float ChannelCheck(float4 rgba, int channel){
 
 float GetHorizonFade(float lightHeight){
     bool directional = _WorldSpaceLightPos0.w == 0 && any(_WorldSpaceLightPos0.xyz);
-    return directional ? saturate(lightHeight * 50) : 1;
+    // The scene view's light with scene lighting off follows the camera
+    bool sceneViewLight = dot(_WorldSpaceLightPos0.xyz, UNITY_MATRIX_V[2].xyz) > 0.99999;
+    return directional && !sceneViewLight ? saturate(lightHeight * 50) : 1;
 }
 
 // GGXTerm's 1e-7 epsilon dims the peak below 0.0178 (0.0178^4 = 1e-7)

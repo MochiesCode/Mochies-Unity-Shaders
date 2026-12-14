@@ -79,7 +79,10 @@ namespace Mochie.ShaderUpgrader
                         new CopyVectorPropertyValueAction("_UVMainScroll", "_UVEmissionScroll"),
                         new CopyFloatPropertyValueAction("_UVMainRotation", "_UVEmissionRotation"),
                         new CopyTexturePropertyValueAction("_MainTex", "_EmissionMap", copyTexture: false),
-                        SharedSpecularOcclusion("_IndirectSpecularOcclusionStrength", "_RealtimeSpecularOcclusionStrength"))),
+                        SharedSpecularOcclusion("_IndirectSpecularOcclusionStrength", "_RealtimeSpecularOcclusionStrength")),
+                    // Rain's texture sheet and droplet mask come off materials without rain droplets
+                    new VersionStep("2.0.3",
+                        new CustomAction(context => StandardEditor.SetRainTextures(context.Material)))),
 
                 new VersionedShaderUpgradeInfo(new[] { "Mochie/Glass", "Mochie/Glass (Two Pass)" },
                     // Blur Quality became Blur Samples
@@ -93,7 +96,10 @@ namespace Mochie.ShaderUpgrader
                         new ConditionalAction(context => context.GetInt("_BicubicSampling", 1) == 1, new EnableKeywordsAction("_BICUBIC_SAMPLING_ON"))),
                     // Rain's Mode dropdown moved into the tab
                     new VersionStep("2.0-beta.15",
-                        HeaderDropdownToToggle("_RainMode", "_RainToggle", "_RainMode"))),
+                        HeaderDropdownToToggle("_RainMode", "_RainToggle", "_RainMode")),
+                    // Rain's texture sheet and droplet mask come off materials without rain droplets
+                    new VersionStep("2.0.3",
+                        new CustomAction(context => GlassEditor.SetRainTextures(context.Material)))),
 
                 new VersionedShaderUpgradeInfo(new[] { "Mochie/Underwater", "Mochie/Underwater Pro" },
                     // High Quality blur became the Samples slider

@@ -2,7 +2,7 @@
 
 Shader "Mochie/Screen FX" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20002
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20003
 
         //Global Settings
         [Enum(Hide in Mirror,0, Mirror Only,1)]_MirrorRenderMode("", Int) = 0

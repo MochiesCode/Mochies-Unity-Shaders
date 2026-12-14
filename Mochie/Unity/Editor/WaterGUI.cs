@@ -71,7 +71,7 @@ namespace Mochie {
                 { "Ocean", "ocean-" },
         });
 
-        string versionLabel = "v2.1";
+        string versionLabel = "v2.1.1";
 
         // Base
         MaterialProperty _Color = null;

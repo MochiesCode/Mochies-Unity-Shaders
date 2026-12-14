@@ -166,7 +166,9 @@ float3 GetFloorCaustics(float3 position, float3 normal, float restHeight, WaterL
             float2 uv = frame.uv + mul(frame.uvPerMeter, lerp(flatEntry, entry, _CausticsSway) - frame.xz);
             float3 colors = float3(1 - dispersion, 1, 1 + dispersion);
             float3 maps = GetNormalMapCaustics(uv, frame.uvScale, depth * GetFocusStrength(lightDir), footprint, colors);
-            result = 1 + (maps * focus - 1) * lit * _CausticsColor.rgb * tint * (light.sunShare * _CausticsOpacity);
+            // Strength past 1 only brightens the caustics, so the floor between them never loses more than the sunlight
+            float3 change = maps * focus - 1;
+            result = 1 + (max(change, 0) * _CausticsOpacity + min(change, 0) * min(_CausticsOpacity, 1)) * lit * _CausticsColor.rgb * tint * light.sunShare;
             WATER_PRO_DECAL_SHADOW(result, entry, restHeight, footprint, lit, light.sunShare)
         }
     }

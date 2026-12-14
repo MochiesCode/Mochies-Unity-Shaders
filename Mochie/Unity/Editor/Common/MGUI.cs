@@ -1551,6 +1551,30 @@ namespace Mochie {
             SetKeyword(mat, "_TIME_AUDIOLINK_ON", timeSource == 2);
         }
 
+        // Only materials that use the rain droplets hold their textures, so the rest never ship them
+        public static void SetRainTextures(Material mat, bool droplets){
+            SetDefaultTexture(mat, "_RainSheet", "df89a63673a32f4438fba4fb13f0f640", droplets);
+            SetDefaultTexture(mat, "_DropletMask", "76ae1285472e6ce48a2f01ef7905b8fd", droplets);
+        }
+
+        static void SetDefaultTexture(Material mat, string property, string guid, bool used){
+            if (!mat.HasProperty(property)) return;
+            Texture current = mat.GetTexture(property);
+            Texture target = current;
+            if (used && current == null)
+                target = AssetDatabase.LoadAssetAtPath<Texture>(AssetDatabase.GUIDToAssetPath(guid));
+            else if (!used && current != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(current, out string currentGuid, out long _) && currentGuid == guid)
+                target = null;
+            if (target == current) return;
+#if UNITY_2022_1_OR_NEWER
+            if (mat.parent != null && mat.parent.GetTexture(property) == target){
+                mat.RevertPropertyOverride(property);
+                return;
+            }
+#endif
+            mat.SetTexture(property, target);
+        }
+
         static string[] cheeseList = {
             "EngineerIsaac",
             "Purriku",

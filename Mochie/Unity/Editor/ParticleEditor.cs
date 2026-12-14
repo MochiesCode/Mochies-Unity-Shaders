@@ -47,7 +47,7 @@ namespace Mochie {
                 { "Emission ", "audio-link" },
         });
 
-        string versionLabel = "v3.4.1";
+        string versionLabel = "v3.4.2";
 
         // Render Settings
         MaterialProperty _BlendMode = null;

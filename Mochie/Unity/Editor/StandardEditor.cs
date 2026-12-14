@@ -55,7 +55,7 @@ namespace Mochie {
             { "Debug/Render Settings", "render-settings-1" },
         });
         
-        string versionLabel = "v2.16";
+        string versionLabel = "v2.16.1";
 
         // Variant Settings
         MaterialProperty _BlendMode = null;
@@ -1591,6 +1591,10 @@ namespace Mochie {
             return mat != null && mat.HasProperty(prop) ? mat.GetInt(prop) : defaultVal;
         }
 
+        public static void SetRainTextures(Material mat){
+            MGUI.SetRainTextures(mat, !MGUI.IsMobileVersion(mat) && SafeGetInt(mat, "_RainToggle") == 1 && SafeGetInt(mat, "_RainMode") != 1);
+        }
+
         static bool SSRCanShow(Material mat){
             if (SafeGetInt(mat, "_RainToggle") == 1 && SafeGetInt(mat, "_RainMode") != 1)
                 return true;
@@ -1662,6 +1666,7 @@ namespace Mochie {
             MGUI.SetKeyword(mat, "_RAIN_DROPLETS_ON", SafeGetInt(mat, "_RainToggle") == 1 && SafeGetInt(mat, "_RainMode") == 0);
             MGUI.SetKeyword(mat, "_RAIN_RIPPLES_ON", SafeGetInt(mat, "_RainToggle") == 1 && SafeGetInt(mat, "_RainMode") == 1);
             MGUI.SetKeyword(mat, "_RAIN_AUTO_ON", SafeGetInt(mat, "_RainToggle") == 1 && SafeGetInt(mat, "_RainMode") == 2);
+            SetRainTextures(mat);
             MGUI.SetKeyword(mat, "BAKERY_SH", SafeGetInt(mat, "_BakeryMode") == 1);
             MGUI.SetKeyword(mat, "BAKERY_RNM", SafeGetInt(mat, "_BakeryMode") == 2);
             MGUI.SetKeyword(mat, "BAKERY_MONOSH", SafeGetInt(mat, "_BakeryMode") == 3);

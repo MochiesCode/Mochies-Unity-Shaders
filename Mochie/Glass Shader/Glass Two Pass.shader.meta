@@ -8,9 +8,9 @@ ShaderImporter:
   - _MetallicMap: {instanceID: 0}
   - _OcclusionMap: {instanceID: 0}
   - _NormalMap: {instanceID: 0}
-  - _RainSheet: {fileID: 2800000, guid: df89a63673a32f4438fba4fb13f0f640, type: 3}
+  - _RainSheet: {instanceID: 0}
   - _RainMask: {instanceID: 0}
-  - _DropletMask: {fileID: 2800000, guid: 76ae1285472e6ce48a2f01ef7905b8fd, type: 3}
+  - _DropletMask: {instanceID: 0}
   - _NoiseTexSSR: {fileID: 2800000, guid: b7359cc7e3e84444b88656ff6c166220, type: 3}
   - _AreaLitMask: {instanceID: 0}
   - _LightMesh: {instanceID: 0}

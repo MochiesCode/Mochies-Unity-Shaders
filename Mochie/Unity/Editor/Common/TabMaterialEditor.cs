@@ -83,9 +83,9 @@ namespace Mochie {
             return editor.EmissionEnabledProperty();
         }
 
-        public void LightmapEmissionFlagsProperty(int indent, bool enabled){
+        public void LightmapEmissionFlagsProperty(int indent, bool enabled, bool ignoreEmissionColor = false){
             TabClipboard.Record(TabClipboard.MaterialSettings.GlobalIllumination);
-            editor.LightmapEmissionFlagsProperty(indent, enabled);
+            editor.LightmapEmissionFlagsProperty(indent, enabled, ignoreEmissionColor);
         }
 
         public bool HelpBoxWithButton(GUIContent messageContent, GUIContent buttonContent){

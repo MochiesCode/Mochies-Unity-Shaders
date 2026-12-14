@@ -136,7 +136,7 @@ namespace Mochie {
 
         static readonly int blendingLabelPos = 111;
 
-        string versionLabel = "v1.37";
+        string versionLabel = "v1.37.1";
         // β
         
         MaterialProperty _RenderMode = null; 

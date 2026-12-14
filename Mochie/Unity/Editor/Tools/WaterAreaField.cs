@@ -196,7 +196,8 @@ namespace Mochie {
             string guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(water));
             var done = new HashSet<Material>();
             foreach (Material mat in Resources.FindObjectsOfTypeAll<Material>()){
-                if (EditorUtility.IsPersistent(mat) && WetnessMap.IsSurface(mat) && mat.GetTag(WaterTag, false, "") == guid && done.Add(mat))
+                // Tag first, HasProperty loads every texture of the material
+                if (EditorUtility.IsPersistent(mat) && mat.GetTag(WaterTag, false, "") == guid && WetnessMap.IsSurface(mat) && done.Add(mat))
                     WetnessMap.ApplyToSurface(mat);
             }
         }
