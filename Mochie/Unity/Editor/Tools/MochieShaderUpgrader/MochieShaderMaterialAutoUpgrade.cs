@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
 
@@ -13,6 +17,7 @@ namespace Mochie.ShaderUpgrader
 
         // Not readonly on purpose, tests swap in their own steps
         static ShaderUpgradeInfo[] _shaderUpgrades = BuildShaderUpgrades();
+        static UpgradeMap _upgradeMap;
 
         static ShaderUpgradeInfo[] BuildShaderUpgrades()
         {
@@ -580,7 +585,10 @@ namespace Mochie.ShaderUpgrader
         {
             _shaderUpgrades = _shaderUpgrades.Concat(upgrades).ToArray();
             VersionedShaderUpgradeInfo.ClearStepCache();
+            ResetCache();
         }
+
+        internal static void ResetCache() => _upgradeMap = null;
 
         // Caps a loop of shader switches
         const int MaxUpgradePasses = 8;
@@ -588,35 +596,400 @@ namespace Mochie.ShaderUpgrader
         [MenuItem("Tools/Mochie/Upgrade All Materials", priority = 20)]
         public static void AutoUpgradeAllMaterials()
         {
-            UpgradeMaterials(FindMaterialsNeedingUpgrade());
+            if(!MochieShaderUpgradeProgress.TryBegin())
+                return;
+            RunAutoUpgradeAllMaterialsAsync();
         }
 
-        public static List<Material> FindMaterialsNeedingUpgrade()
+        static async void RunAutoUpgradeAllMaterialsAsync()
         {
-            var guids = AssetDatabase.FindAssets("t:Material");
-            var result = new List<Material>();
-            bool showProgress = guids.Length > 10;
-
+            var cancellation = new CancellationTokenSource();
+            int progressId = -1;
+            var status = Progress.Status.Failed;
             try
             {
-                for(int i = 0; i < guids.Length; i++)
-                {
-                    if(showProgress)
-                        EditorUtility.DisplayProgressBar("Mochie Shader Upgrader", $"Scanning materials ({i + 1}/{guids.Length})", (float)i / guids.Length);
-
-                    string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                    var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-                    if(NeedsUpgrade(mat))
-                        result.Add(mat);
-                }
+                progressId = MochieShaderUpgradeProgress.StartProgress("Scanning materials...", cancellation);
+                var materials = await FindMaterialsNeedingUpgradeAsync(progressId, 0f, 0.7f, cancellation.Token);
+                await UpgradeMaterialsAsync(materials, progressId, 0.7f, 1f, cancellation.Token);
+                status = Progress.Status.Succeeded;
+            }
+            catch(OperationCanceledException)
+            {
+                status = Progress.Status.Canceled;
+                Debug.Log("[MochieShaderUpgrader] Material upgrade cancelled by user.");
+            }
+            catch(Exception exception)
+            {
+                status = Progress.Status.Failed;
+                Debug.LogError("[MochieShaderUpgrader] Material upgrade failed: " + exception);
             }
             finally
             {
-                if(showProgress)
-                    EditorUtility.ClearProgressBar();
+                MochieShaderUpgradeProgress.FinishProgress(progressId, status);
+                cancellation.Dispose();
+                MochieShaderUpgradeProgress.End();
+            }
+        }
+
+        static async void RunUpgradeSelectedAsync(Material[] selected)
+        {
+            var cancellation = new CancellationTokenSource();
+            int progressId = -1;
+            var status = Progress.Status.Failed;
+            try
+            {
+                progressId = MochieShaderUpgradeProgress.StartProgress("Upgrading selected materials...", cancellation);
+                await UpgradeMaterialsAsync(selected, progressId, 0f, 1f, cancellation.Token);
+                status = Progress.Status.Succeeded;
+            }
+            catch(OperationCanceledException)
+            {
+                status = Progress.Status.Canceled;
+                Debug.Log("[MochieShaderUpgrader] Material upgrade cancelled by user.");
+            }
+            catch(Exception exception)
+            {
+                status = Progress.Status.Failed;
+                Debug.LogError("[MochieShaderUpgrader] Material upgrade failed: " + exception);
+            }
+            finally
+            {
+                MochieShaderUpgradeProgress.FinishProgress(progressId, status);
+                cancellation.Dispose();
+                MochieShaderUpgradeProgress.End();
+            }
+        }
+
+        const int MaterialChunkSize = 128;
+
+        public static List<Material> FindMaterialsNeedingUpgrade()
+        {
+            var result = new List<Material>();
+            var foundGuids = AssetDatabase.FindAssets("t:Material");
+            var guids = new List<string>(foundGuids.Length);
+            var paths = new List<string>(foundGuids.Length);
+            var physicalPaths = new List<string>(foundGuids.Length);
+            for(int i = 0; i < foundGuids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(foundGuids[i]);
+                if(string.IsNullOrEmpty(path))
+                    continue;
+                guids.Add(foundGuids[i]);
+                paths.Add(path);
+                string physical = FileUtil.GetPhysicalPath(path);
+                physicalPaths.Add(string.IsNullOrEmpty(physical) ? path : physical);
+            }
+            if(guids.Count == 0)
+                return result;
+
+            var map = GetUpgradeMap();
+            string[] guidArray = guids.ToArray();
+            string[] pathArray = paths.ToArray();
+            string[] physicalArray = physicalPaths.ToArray();
+            bool showProgress = guidArray.Length > 10;
+            int progressId = showProgress ? MochieShaderUpgradeProgress.StartProgress($"Scanning materials (0/{guidArray.Length})") : -1;
+            var status = Progress.Status.Failed;
+
+            try
+            {
+                var infos = new MaterialFileInfo[pathArray.Length];
+                for(int offset = 0; offset < pathArray.Length; offset += MaterialChunkSize)
+                {
+                    int end = Mathf.Min(offset + MaterialChunkSize, pathArray.Length);
+                    var chunk = ScanMaterialChunk(map, guidArray, pathArray, physicalArray, offset, end, CancellationToken.None);
+                    Array.Copy(chunk, 0, infos, offset, chunk.Length);
+                    MochieShaderUpgradeProgress.Report(progressId, 0f, 0.9f, end / (float)pathArray.Length, $"Scanning materials ({end}/{pathArray.Length})");
+                }
+
+                var candidates = FilterCandidatePaths(map, guidArray, infos);
+                for(int i = 0; i < candidates.Count; i++)
+                {
+                    var mat = AssetDatabase.LoadAssetAtPath<Material>(candidates[i]);
+                    if(NeedsUpgrade(mat))
+                        result.Add(mat);
+                    MochieShaderUpgradeProgress.Report(progressId, 0.9f, 1f, candidates.Count == 0 ? 1f : (i + 1f) / candidates.Count, $"Checking candidate materials ({i + 1}/{candidates.Count})");
+                }
+
+                status = Progress.Status.Succeeded;
+            }
+            finally
+            {
+                MochieShaderUpgradeProgress.FinishProgress(progressId, status);
             }
 
             return result;
+        }
+
+        static UpgradeMap GetUpgradeMap()
+        {
+            if(_upgradeMap != null)
+                return _upgradeMap;
+
+            var map = new UpgradeMap();
+            foreach(var upgrade in ShaderUpgrades)
+            {
+                if(upgrade is ChangeShaderUpgradeInfo change && !string.IsNullOrEmpty(change.OldShaderGuid))
+                    map.OldShaderGuids.Add(change.OldShaderGuid);
+            }
+
+            foreach(var info in ShaderUtil.GetAllShaderInfo())
+            {
+                string shaderName = info.name;
+                if(string.IsNullOrEmpty(shaderName))
+                    continue;
+                var steps = VersionedShaderUpgradeInfo.GetSteps(shaderName);
+                if(steps.Length == 0)
+                    continue;
+
+                var shader = Shader.Find(shaderName);
+                if(shader == null)
+                    continue;
+                string shaderPath = AssetDatabase.GetAssetPath(shader);
+                if(string.IsNullOrEmpty(shaderPath))
+                    continue;
+                string shaderGuid = AssetDatabase.AssetPathToGUID(shaderPath);
+                if(string.IsNullOrEmpty(shaderGuid))
+                    continue;
+                if(!MaterialVersionStamp.TryGetCurrentVersion(shader, out int currentVersion))
+                    continue;
+
+                var versions = steps.Select(step => step.ToVersion).Distinct().OrderBy(version => version).ToArray();
+                map.VersionedByGuid[shaderGuid] = new VersionedShaderInfo(versions, currentVersion);
+            }
+
+            _upgradeMap = map;
+            return map;
+        }
+
+        static MaterialFileInfo[] ScanMaterialChunk(UpgradeMap map, string[] guids, string[] paths, string[] physicalPaths, int start, int end, CancellationToken cancellationToken)
+        {
+            var result = new MaterialFileInfo[end - start];
+            for(int i = start; i < end; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var info = new MaterialFileInfo
+                {
+                    AssetPath = paths[i]
+                };
+                try
+                {
+                    using(var reader = new StreamReader(new FileStream(physicalPaths[i], FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan)))
+                    {
+                        string firstLine = reader.ReadLine();
+                        if(firstLine == null || !firstLine.StartsWith("%YAML", StringComparison.Ordinal))
+                        {
+                            result[i - start] = info;
+                            continue;
+                        }
+
+                        info.Readable = true;
+                        bool headerDone = false;
+                        string line;
+                        while((line = reader.ReadLine()) != null)
+                        {
+                            if(!headerDone)
+                            {
+                                string trimmed = line.TrimStart();
+                                if(trimmed.StartsWith("m_Shader:", StringComparison.Ordinal))
+                                    info.ShaderGuid = ExtractGuid(line);
+                                else if(trimmed.StartsWith("m_Parent:", StringComparison.Ordinal))
+                                    info.ParentGuid = ExtractGuid(line);
+
+                                if(trimmed.StartsWith("m_SavedProperties:", StringComparison.Ordinal))
+                                {
+                                    headerDone = true;
+                                    if(!map.IsRelevant(info.ShaderGuid))
+                                        break;
+                                }
+
+                                continue;
+                            }
+
+                            if(line.IndexOf(MaterialVersionStamp.PropertyName, StringComparison.Ordinal) < 0)
+                                continue;
+                            int colon = line.LastIndexOf(':');
+                            if(colon >= 0 && float.TryParse(line.Substring(colon + 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float version))
+                            {
+                                info.HasVersion = true;
+                                info.Version = Mathf.RoundToInt(version);
+                            }
+
+                            break;
+                        }
+                    }
+                }
+                catch(Exception)
+                {
+                    info.Readable = false;
+                    info.ShaderGuid = string.Empty;
+                    info.ParentGuid = string.Empty;
+                    info.HasVersion = false;
+                }
+
+                result[i - start] = info;
+            }
+
+            return result;
+        }
+
+        static string ExtractGuid(string line)
+        {
+            int index = line.IndexOf("guid:", StringComparison.Ordinal);
+            if(index < 0)
+                return string.Empty;
+            index += 5;
+            while(index < line.Length && char.IsWhiteSpace(line[index]))
+                index++;
+            int start = index;
+            while(index < line.Length && index - start < 32 && IsHex(line[index]))
+                index++;
+            return index - start == 32 ? line.Substring(start, 32) : string.Empty;
+        }
+
+        static bool IsHex(char value) =>
+            (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f') || (value >= 'A' && value <= 'F');
+
+        static List<string> FilterCandidatePaths(UpgradeMap map, string[] guids, MaterialFileInfo[] infos)
+        {
+            var indexByGuid = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for(int i = 0; i < guids.Length; i++)
+            {
+                if(!string.IsNullOrEmpty(guids[i]))
+                    indexByGuid[guids[i]] = i;
+            }
+
+            var result = new List<string>();
+            for(int i = 0; i < infos.Length; i++)
+            {
+                var info = infos[i];
+                if(string.IsNullOrEmpty(info.AssetPath))
+                    continue;
+                if(!info.Readable)
+                {
+                    result.Add(info.AssetPath);
+                    continue;
+                }
+
+                int rootIndex = FindRootIndex(infos, indexByGuid, i, out bool unknownParent);
+                if(unknownParent)
+                {
+                    result.Add(info.AssetPath);
+                    continue;
+                }
+
+                var root = infos[rootIndex];
+                if(map.OldShaderGuids.Contains(root.ShaderGuid))
+                {
+                    result.Add(info.AssetPath);
+                    continue;
+                }
+
+                if(string.IsNullOrEmpty(root.ShaderGuid))
+                    continue;
+                if(!map.VersionedByGuid.TryGetValue(root.ShaderGuid, out var versioned))
+                    continue;
+                if(!versioned.Steps.Any(step => step <= versioned.CurrentVersion))
+                    continue;
+                if(!TryResolveMaterialVersion(infos, indexByGuid, i, out int materialVersion, out bool unknownVersion))
+                {
+                    if(unknownVersion)
+                        result.Add(info.AssetPath);
+                    continue;
+                }
+
+                if(versioned.Steps.Any(step => step > materialVersion && step <= versioned.CurrentVersion))
+                    result.Add(info.AssetPath);
+            }
+
+            return result;
+        }
+
+        static int FindRootIndex(MaterialFileInfo[] infos, Dictionary<string, int> indexByGuid, int start, out bool unknownParent)
+        {
+            unknownParent = false;
+            int current = start;
+            var seen = new HashSet<int>();
+            while(seen.Add(current))
+            {
+                var info = infos[current];
+                if(string.IsNullOrEmpty(info.ParentGuid))
+                    return current;
+                if(!indexByGuid.TryGetValue(info.ParentGuid, out int parent))
+                {
+                    unknownParent = true;
+                    return current;
+                }
+
+                current = parent;
+            }
+
+            return current;
+        }
+
+        static bool TryResolveMaterialVersion(MaterialFileInfo[] infos, Dictionary<string, int> indexByGuid, int start, out int version, out bool unknown)
+        {
+            version = 0;
+            unknown = false;
+            int current = start;
+            var seen = new HashSet<int>();
+            while(seen.Add(current))
+            {
+                var info = infos[current];
+                if(!info.Readable)
+                {
+                    unknown = true;
+                    return false;
+                }
+
+                if(info.HasVersion)
+                {
+                    version = info.Version;
+                    return true;
+                }
+
+                if(string.IsNullOrEmpty(info.ParentGuid))
+                    return true;
+                if(!indexByGuid.TryGetValue(info.ParentGuid, out int parent))
+                {
+                    unknown = true;
+                    return false;
+                }
+
+                current = parent;
+            }
+
+            return true;
+        }
+
+        sealed class UpgradeMap
+        {
+            internal readonly HashSet<string> OldShaderGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string, VersionedShaderInfo> VersionedByGuid = new Dictionary<string, VersionedShaderInfo>(StringComparer.OrdinalIgnoreCase);
+
+            internal bool IsRelevant(string shaderGuid) =>
+                !string.IsNullOrEmpty(shaderGuid) && (OldShaderGuids.Contains(shaderGuid) || VersionedByGuid.ContainsKey(shaderGuid));
+        }
+
+        sealed class VersionedShaderInfo
+        {
+            internal readonly int[] Steps;
+            internal readonly int CurrentVersion;
+
+            internal VersionedShaderInfo(int[] steps, int currentVersion)
+            {
+                Steps = steps;
+                CurrentVersion = currentVersion;
+            }
+        }
+
+        sealed class MaterialFileInfo
+        {
+            internal string AssetPath = string.Empty;
+            internal string ShaderGuid = string.Empty;
+            internal string ParentGuid = string.Empty;
+            internal bool Readable;
+            internal bool HasVersion;
+            internal int Version;
         }
 
         public static bool NeedsUpgrade(Material material, bool versionedOnly = false)
@@ -638,7 +1011,8 @@ namespace Mochie.ShaderUpgrader
             var selectedMaterials = Selection.GetFiltered<Material>(SelectionMode.DeepAssets | SelectionMode.Assets);
             if(selectedMaterials != null && selectedMaterials.Length > 0)
             {
-                UpgradeMaterials(selectedMaterials);
+                if(MochieShaderUpgradeProgress.TryBegin())
+                    RunUpgradeSelectedAsync(selectedMaterials);
             }
             else
             {
@@ -651,6 +1025,117 @@ namespace Mochie.ShaderUpgrader
         static bool ValidateUpgradeSelectedMaterials()
         {
             return Selection.GetFiltered<Material>(SelectionMode.DeepAssets | SelectionMode.Assets).Length > 0;
+        }
+
+        internal static async Task<List<Material>> FindMaterialsNeedingUpgradeAsync(int progressId, float start, float end, CancellationToken cancellationToken)
+        {
+            var result = new List<Material>();
+            var foundGuids = AssetDatabase.FindAssets("t:Material");
+            var guids = new List<string>(foundGuids.Length);
+            var paths = new List<string>(foundGuids.Length);
+            var physicalPaths = new List<string>(foundGuids.Length);
+            for(int i = 0; i < foundGuids.Length; i++)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(foundGuids[i]);
+                if(string.IsNullOrEmpty(path))
+                    continue;
+                guids.Add(foundGuids[i]);
+                paths.Add(path);
+                string physical = FileUtil.GetPhysicalPath(path);
+                physicalPaths.Add(string.IsNullOrEmpty(physical) ? path : physical);
+            }
+            if(guids.Count == 0)
+                return result;
+
+            var map = GetUpgradeMap();
+            string[] guidArray = guids.ToArray();
+            string[] pathArray = paths.ToArray();
+            string[] physicalArray = physicalPaths.ToArray();
+            var infos = new MaterialFileInfo[pathArray.Length];
+            for(int offset = 0; offset < pathArray.Length; offset += MaterialChunkSize)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int chunkStart = offset;
+                int chunkEnd = Mathf.Min(offset + MaterialChunkSize, pathArray.Length);
+                var chunk = await Task.Run(() => ScanMaterialChunk(map, guidArray, pathArray, physicalArray, chunkStart, chunkEnd, cancellationToken), cancellationToken);
+                Array.Copy(chunk, 0, infos, chunkStart, chunk.Length);
+                cancellationToken.ThrowIfCancellationRequested();
+                MochieShaderUpgradeProgress.Report(progressId, start, Mathf.Lerp(start, end, 0.9f), chunkEnd / (float)pathArray.Length, $"Scanning materials ({chunkEnd}/{pathArray.Length})");
+            }
+
+            var candidates = FilterCandidatePaths(map, guidArray, infos);
+            var yieldedAt = System.Diagnostics.Stopwatch.StartNew();
+            float checkStart = Mathf.Lerp(start, end, 0.9f);
+            for(int i = 0; i < candidates.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var material = AssetDatabase.LoadAssetAtPath<Material>(candidates[i]);
+                if(material != null && NeedsUpgrade(material))
+                    result.Add(material);
+                MochieShaderUpgradeProgress.Report(progressId, checkStart, end, candidates.Count == 0 ? 1f : (i + 1f) / candidates.Count, $"Checking candidate materials ({i + 1}/{candidates.Count})");
+                if(yieldedAt.ElapsedMilliseconds >= 8f)
+                {
+                    await Task.Yield();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    yieldedAt.Restart();
+                }
+            }
+
+            return result;
+        }
+
+        internal static async Task UpgradeMaterialsAsync(IEnumerable<Material> materials, int progressId, float start, float end, CancellationToken cancellationToken)
+        {
+            OldInstallCleanup.EnsureSnapshot();
+            var materialList = materials.Where(material => material != null).ToList();
+            if(materialList.Count == 0)
+                return;
+
+            int total = materialList.Count;
+            var upgraded = new HashSet<Material>();
+            var yieldedAt = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                for(int i = 0; i < total; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var material = materialList[i];
+                    if(material == null)
+                        continue;
+                    MochieShaderUpgradeProgress.Report(progressId, start, end, i / (float)total, $"Upgrading Mochie Materials ({i + 1}/{total})");
+                    var upgradedHere = new List<Material>();
+                    if(UpgradeMaterial(material, upgraded: upgradedHere))
+                        upgraded.UnionWith(upgradedHere);
+                    if(yieldedAt.ElapsedMilliseconds >= 8f)
+                    {
+                        await Task.Yield();
+                        cancellationToken.ThrowIfCancellationRequested();
+                        yieldedAt.Restart();
+                    }
+                }
+
+                MochieShaderUpgradeProgress.Report(progressId, start, end, 1f, $"Upgrading Mochie Materials ({total}/{total})");
+            }
+            finally
+            {
+                SaveUpgradedMaterials(upgraded);
+            }
+        }
+
+        static void SaveUpgradedMaterials(HashSet<Material> upgraded)
+        {
+            if(upgraded.Count == 0)
+                return;
+            foreach(var material in upgraded)
+                AssetDatabase.SaveAssetIfDirty(material);
+            Debug.Log($"[MochieShaderUpgrader] Successfully upgraded {upgraded.Count} material(s).");
+        }
+
+        internal static async Task UpgradeProjectMaterialsAsync(int progressId, float start, float end, CancellationToken cancellationToken)
+        {
+            float split = Mathf.Lerp(start, end, 0.35f / 0.55f);
+            var materials = await FindMaterialsNeedingUpgradeAsync(progressId, start, split, cancellationToken);
+            await UpgradeMaterialsAsync(materials, progressId, split, end, cancellationToken);
         }
 
         public static void UpgradeMaterials(IEnumerable<Material> materials)
@@ -666,40 +1151,42 @@ namespace Mochie.ShaderUpgrader
 
             int total = materialList.Count;
             var upgraded = new HashSet<Material>();
+            bool showProgress = total > 10;
+            bool cancelled = false;
+            int progressId = showProgress
+                ? MochieShaderUpgradeProgress.StartProgress($"Upgrading Mochie Materials (0/{total})", () => cancelled = true)
+                : -1;
+            var status = Progress.Status.Failed;
 
             try
             {
                 for(int i = 0; i < total; i++)
                 {
+                    if(cancelled)
+                    {
+                        Debug.Log("[MochieShaderUpgrader] Material upgrade cancelled by user.");
+                        status = Progress.Status.Canceled;
+                        break;
+                    }
+
                     var material = materialList[i];
                     if(material == null)
                         continue;
 
-                    if(total > 10)
-                    {
-                        if(EditorUtility.DisplayCancelableProgressBar("Upgrading Mochie Materials", $"Processing {material.name} ({i + 1}/{total})", (float)i / total))
-                        {
-                            Debug.Log("[MochieShaderUpgrader] Material upgrade cancelled by user.");
-                            break;
-                        }
-                    }
+                    MochieShaderUpgradeProgress.Report(progressId, 0f, 1f, (float)i / total, $"Upgrading Mochie Materials ({i + 1}/{total})");
 
                     var upgradedHere = new List<Material>();
                     if(UpgradeMaterial(material, upgraded: upgradedHere))
                         upgraded.UnionWith(upgradedHere);
                 }
+
+                if(status != Progress.Status.Canceled)
+                    status = Progress.Status.Succeeded;
             }
             finally
             {
-                if(total > 10)
-                    EditorUtility.ClearProgressBar();
-
-                if(upgraded.Count > 0)
-                {
-                    foreach(var material in upgraded)
-                        AssetDatabase.SaveAssetIfDirty(material);
-                    Debug.Log($"[MochieShaderUpgrader] Successfully upgraded {upgraded.Count} material(s).");
-                }
+                MochieShaderUpgradeProgress.FinishProgress(progressId, status);
+                SaveUpgradedMaterials(upgraded);
             }
         }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using UnityEditor;
 using UnityEngine;
 
@@ -37,10 +38,43 @@ namespace Mochie.ShaderUpgrader
         {
             if(EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode)
                 return;
+            if(MochieShaderUpgradeProgress.IsRunning)
+                return;
+            if(!MochieShaderUpgradeProgress.TryBegin())
+                return;
             EditorApplication.update -= UpgradeProject;
             SessionState.EraseBool(ProjectUpgradeKey);
-            MochieShaderMaterialAutoUpgrade.UpgradeMaterials(MochieShaderMaterialAutoUpgrade.FindMaterialsNeedingUpgrade());
-            MochieAnimationClipUpgrader.UpgradeClips(MochieAnimationClipUpgrader.FindClipsNeedingUpgrade());
+            RunProjectUpgradeAsync();
+        }
+
+        static async void RunProjectUpgradeAsync()
+        {
+            var cancellation = new CancellationTokenSource();
+            int progressId = -1;
+            var status = Progress.Status.Failed;
+            try
+            {
+                progressId = MochieShaderUpgradeProgress.StartProgress("Scanning materials...", cancellation);
+                await MochieShaderMaterialAutoUpgrade.UpgradeProjectMaterialsAsync(progressId, 0f, 0.55f, cancellation.Token);
+                await MochieAnimationClipUpgrader.UpgradeProjectClipsAsync(progressId, 0.55f, 1f, cancellation.Token);
+                status = Progress.Status.Succeeded;
+            }
+            catch(OperationCanceledException)
+            {
+                status = Progress.Status.Canceled;
+                Debug.Log("[MochieShaderUpgrader] Upgrade cancelled by user.");
+            }
+            catch(Exception exception)
+            {
+                status = Progress.Status.Failed;
+                Debug.LogError("[MochieShaderUpgrader] Upgrade failed: " + exception);
+            }
+            finally
+            {
+                MochieShaderUpgradeProgress.FinishProgress(progressId, status);
+                cancellation.Dispose();
+                MochieShaderUpgradeProgress.End();
+            }
         }
 
         static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths, bool didDomainReload)
@@ -60,6 +94,7 @@ namespace Mochie.ShaderUpgrader
             bool newShaderVersions = importedAssets.Any(IsShader) && RecordShaderVersions(importedAssets);
             if(newShaderVersions || importedAssets.Any(IsUpgradeList))
             {
+                MochieShaderMaterialAutoUpgrade.ResetCache();
                 UpgradeProjectLater();
                 return;
             }
