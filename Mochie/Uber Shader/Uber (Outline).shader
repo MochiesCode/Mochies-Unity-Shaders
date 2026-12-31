@@ -2,7 +2,7 @@
 
 Shader "Mochie/Uber (Outline)" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20003
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20100
         //----------------------------
         // BASE
         //----------------------------
@@ -21,6 +21,9 @@ Shader "Mochie/Uber (Outline)" {
         [Enum(2D,0, Cubemap,1, Combined,2)]_CubeMode("en3", Int) = 0
         [Enum(Base Color Alpha,0, Alpha Mask,1)]_UseAlphaMask("en2", Int) = 0
         _Cutoff("ra", Range(0,1)) = 0.5
+        [ToggleUI]_SoftenEdgeToggle("tog", Int) = 0
+        _SoftenEdge("ra", Range(0,1)) = 0.1
+        _SoftenEdgeBias("ra", Range(0,1)) = 0
         _AlphaStrength("ra", Range(0,1)) = 1
         _NearClip("fl", Float) = 0
         _NearClipMask("tex", 2D) = "white" {}
@@ -235,7 +238,6 @@ Shader "Mochie/Uber (Outline)" {
         // SPECULAR
         [ToggleUI]_SpecularToggle("tog", Int) = 0
         [Enum(GGX,0, Anisotropic,1, Combined,2, Toon,3)]_Specular("en4", Int) = 0
-        [Enum(UV0,0, UV1,1, UV2,2)]_UVAniso("en3", Int) = 0
         _SpecCol("col", Color) = (1,1,1,1)
         _SpecStr("fl", Float) = 1
         _SpecBorder("ra", Range(0,1)) = 0.5
@@ -290,9 +292,9 @@ Shader "Mochie/Uber (Outline)" {
 
         // SHADOWS
         [ToggleUI]_ShadowToggle("tog", Int) = 0
+        [Enum(Always,0, Realtime Lighting Only,1, Baked Lighting Only,2)]_ShadowConditions("en3", Int) = 0
         [ToggleUI]_ToonRampToggle("tog", Int) = 1
         [Enum(Manual Blend,0, Ramp,1)]_ShadowMode("en2", Int) = 0
-        [ToggleUI]_MainTexTint("tog", Int) = 0
         _ShadowTint("col", Color) = (0,0,0,1)
         _RampPos("ra", Range(-1,1)) = 0
         _RampWidth0("ra", Range(0.005,1)) = 0.005
@@ -301,7 +303,6 @@ Shader "Mochie/Uber (Outline)" {
         _ShadowRamp("ShadowRamp", 2D) = "white" {}
         _DetailShadowMap("tex", 2D) = "white" {}
         _ShadowStr("ra", Range(0,1)) = 1
-        [ToggleUI]_ShadowDithering("tog", Int) = 0
         [ToggleUI]_RealtimeShadowToggle("tog", Int) = 1
         _DirShadowStr("ra", Range(0,1)) = 1
         [ToggleUI]_DirShadowToon("tog", Int) = 1
@@ -344,7 +345,6 @@ Shader "Mochie/Uber (Outline)" {
         _ERimTex("tex", 2D) = "white" {}
         [HDR]_ERimTint("col", Color) = (1,1,1,1)
         [Enum(Add,0, Sub,1, Mul,2, Mulx2,3, Overlay,4, Screen,5, Lerp,6)]_ERimBlending("en4", Int) = 0
-        _ERimScroll("vec", Vector) = (0,0,0,0)
         _ERimStr("ra", Range(0,1)) = 1
         _ERimWidth("ra", Range (0,1)) = 0.7
         _ERimEdge("ra", Range(0,0.5)) = 0
@@ -355,7 +355,6 @@ Shader "Mochie/Uber (Outline)" {
         [ToggleUI]_Refraction("tog", Int) = 0
         _RefractionTint("col", Color) = (1,1,1)
         _RefractionMaskScroll("vec", Vector) = (0,0,0,0)
-        _RefractionMaskStr("ra", Range(0,1)) = 1
         _RefractionOpac("ra", Range(0,1)) = 0
         _RefractionIOR("fl", Float) = 1.3
         [ToggleUI]_UnlitRefraction("tog", Int) = 0
@@ -374,12 +373,9 @@ Shader "Mochie/Uber (Outline)" {
         [ToggleUI]_Iridescence("tog", Int) = 0
         [Enum(Hue Shift,0, Color Ramp,1)]_IridescenceMode("tog", Int) = 0
         _IridescenceStrength("ra", Range(0,1)) = 1
-        _IridescenceHue("ra", Range(0,1)) = 0
         _IridescenceWidth("ra", Range(0,1)) = 0.7
         _IridescenceEdge("ra", Range(0,0.5)) = 0
         _IridescenceMask("tex", 2D) = "white" {}
-        _IridescenceCurl("ra", Range(0,1)) = 1
-        _IridescenceCurlScale("fl", Float) = 1
         _IridescenceRamp("tex", 2D) = "white" {}
 
         // NORMALS
@@ -436,7 +432,6 @@ Shader "Mochie/Uber (Outline)" {
         _Hue("ra", Range(0,1)) = 0
         [Enum(HSV,0, Oklab,1)]_HueMode("Hue Mode", Int) = 0
         [ToggleUI]_MonoTint("Mono Tint", Int) = 0
-        _Value("fl", Float) = 0
 
         _TeamColorMask("tex", 2D) = "white" {} // Team Colors
         _TeamColor0("col", Color) = (1,1,1,1)
@@ -448,7 +443,7 @@ Shader "Mochie/Uber (Outline)" {
         _Brightness("fl", Float) = 1
         _Contrast("fl", Float) = 1
         _HDR("fl", Float) = 0
-        _ACES("fl", Float) = 0
+        [Enum(None,0, ACES,1, AgX,2, Neutral,3, GT7,4)]_Tonemapping("Tonemapping", Int) = 0
         
         //----------------------------
         // FLIPBOOK
@@ -621,7 +616,6 @@ Shader "Mochie/Uber (Outline)" {
         [HideInInspector]_UseSmoothMap("tog", Int) = 0
         [HideInInspector]_PackedRoughPreview("tog", Int) = 0
         [HideInInspector]_IsCubeBlendMask("tog", Int) = 0
-        [HideInInspector]_DistortUVs("tog", Int) = 0
         [HideInInspector]_NaNLmao("fl", Float) = 0.0
         [HideInInspector]_OutlineCulling("tog", Int) = 1
         [HideInInspector]_UseMatcap1("tog", Int) = 0

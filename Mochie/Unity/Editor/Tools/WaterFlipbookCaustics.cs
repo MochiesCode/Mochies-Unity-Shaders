@@ -29,7 +29,7 @@ namespace Mochie {
             if (TryFind(flipbook, out caustics, out data))
                 return true;
             string path = AssetDatabase.GetAssetPath(flipbook);
-            if (string.IsNullOrEmpty(path) || failed.Contains(path + GetContentsHash(path)))
+            if (string.IsNullOrEmpty(path) || failed.Contains(path + WaterCausticsMaps.GetContentsHash(path)))
                 return false;
             if (!bakeNow){
                 Queue(path);
@@ -51,7 +51,7 @@ namespace Mochie {
             AssetImporter importer = string.IsNullOrEmpty(path) ? null : AssetImporter.GetAtPath(path);
             if (importer == null || !TryParse(importer.userData, out string source, out string hash, out data))
                 return false;
-            if (!isBuiltIn && (source != flipbookGuid || hash != GetContentsHash(flipbookPath)))
+            if (!isBuiltIn && (source != flipbookGuid || !WaterCausticsMaps.IsCurrent(hash, flipbookPath)))
                 return false;
             caustics = AssetDatabase.LoadAssetAtPath<Texture2DArray>(path);
             return caustics != null;
@@ -64,8 +64,6 @@ namespace Mochie {
                 return $"{Path.GetDirectoryName(flipbookPath).Replace('\\', '/')}/{name} Flipbook Caustics.asset";
             return $"Assets/{name} Flipbook Caustics {flipbookGuid.Substring(0, 8)}.asset";
         }
-
-        static string GetContentsHash(string path) => AssetDatabase.GetAssetDependencyHash(path).ToString();
 
         static void Queue(string path){
             if (pending.Count == 0)
@@ -90,7 +88,7 @@ namespace Mochie {
                 Make(flipbook, null);
             }
             catch (Exception e){
-                failed.Add(path + GetContentsHash(path));
+                failed.Add(path + WaterCausticsMaps.GetContentsHash(path));
                 Debug.LogError($"[Mochie Water] Couldn't bake the caustics of {path}: {e.Message}", flipbook);
             }
             finally {
@@ -123,7 +121,7 @@ namespace Mochie {
             AssetDatabase.SaveAssetIfDirty(caustics);
 
             AssetImporter importer = AssetImporter.GetAtPath(path);
-            importer.userData = Format(flipbookGuid, GetContentsHash(flipbookPath), data);
+            importer.userData = Format(flipbookGuid, WaterCausticsMaps.GetContentsHash(flipbookPath), data);
             importer.SaveAndReimport();
             return path;
         }

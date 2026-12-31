@@ -3,14 +3,17 @@
 
 Shader "Mochie/Standard Mobile" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20003
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20100
         
         // Variant
-        [Enum(Opaque,0, Cutout,1, Fade,2, Transparent,3)]_BlendMode("Blending Mode", Int) = 0
+        [Enum(Opaque,0, Cutout,1, Dithered,4, Fade,2, Transparent,3)]_BlendMode("Blending Mode", Int) = 0
         [Enum(Unity,0, VRChat,1, AudioLink,2)]_TimeSource("Time Source", Int) = 0
         [Enum(Base Color Alpha,0, Alpha Mask,1, Vertex Color Alpha,2)]_AlphaSource("Alpha Source", Int) = 0
         [Enum(Off,0, On,1)]_MipMapRescaling("Mip Map Rescaling", Int) = 1
         _Cutoff("Alpha Cutoff", Range(0,1)) = 0.5
+        [ToggleUI]_SoftenEdgeToggle("Soften Edge", Int) = 0
+        _SoftenEdge("Soften Edge", Range(0,1)) = 0.1
+        _SoftenEdgeBias("Soften Edge Bias", Range(0,1)) = 0
         _MipMapScale("Mip Map Scale", Float) = 0.25
         [Enum(Off,0, On,1)]_SmoothnessToggle("Use Smoothness", Int) = 0
         [Enum(Local,0, World,1)]_TriplanarCoordSpace("Triplanar Coordinate Space", Int) = 0
@@ -104,9 +107,6 @@ Shader "Mochie/Standard Mobile" {
         [Enum(Add,0, Alpha,1, Mul,2, Mulx2,3, Overlay,4, Screen,5, Lerp,6)]_DetailOcclusionBlend("Detail Occlusion Blend", Int) = 2
 
         _DetailPackedMap("Packed Map", 2D) = "white" {}
-        [ToggleUI]_DetailRoughnessMultiplier("Roughness Multiplier", Int) = 0
-        [ToggleUI]_DetailMetallicMultiplier("Metallic Multiplier", Int) = 0
-        [ToggleUI]_DetailOcclusionMultiplier("Occlusion Multiplier", Int) = 0
         [Enum(Red,0, Green,1, Blue,2, Alpha,3)]_DetailRoughnessChannel("Roughness Channel", Int) = 1
         [Enum(Red,0, Green,1, Blue,2, Alpha,3)]_DetailMetallicChannel("Metallic Channel", Int) = 2
         [Enum(Red,0, Green,1, Blue,2, Alpha,3)]_DetailOcclusionChannel("Occlusion Channel", Int) = 0
@@ -156,7 +156,6 @@ Shader "Mochie/Standard Mobile" {
         _VertexMask("Vertex Mask", 2D) = "white" {}
         [Enum(Red,0, Green,1, Blue,2, Alpha,3)]_VertexMaskChannel("Vertex Mask Channel", Int) = 0
         [Enum(UV0,0, UV1,1, UV2,2, UV3,3, UV4,4)]_UVVertexMaskSet("UV Set for vertex mask", Int) = 0
-        [Enum(XY,0, XZ,1, YZ,2)]_UVVertexMaskSwizzle("Swizzle", Int) = 0
         _UVVertexMaskScroll("Scroll Speed", Vector) = (0,0,0,0)
         _UVVertexMaskRotation("Rotation", Float) = 0
 
@@ -264,7 +263,6 @@ Shader "Mochie/Standard Mobile" {
         _PuddleMetallic("Puddle Metallic", Range(0,1)) = 0
         _PuddleOcclusionStrength("Puddle Occlusion", Range(0,1)) = 0
         _PuddleTint("Puddle Tint", Color) = (0,0,0,0.1)
-        _PuddleTintDepth("Puddle Tint Depth", Range(0,1)) = 0
         _PuddleHeightStrength("Puddle Height Strength", Range(0,1)) = 1
         _PuddleThresholdMin("Puddle Threshold Min", Float) = 0
         _PuddleThresholdMax("Puddle Threshold Max", Float) = 1
@@ -292,13 +290,14 @@ Shader "Mochie/Standard Mobile" {
         _ContrastPost("Contrast", Float) = 1
         _SaturationPost("Saturation", Float) = 1
         _BrightnessPost("Brightness", Float) = 1
-        _ACES("ACES", Float) = 0
+        [Enum(None,0, ACES,1, AgX,2, Neutral,3, GT7,4)]_Tonemapping("Tonemapping", Int) = 0
         _ColorGradingLUT("Color Grading LUT", 2D) = "white" {}
         _ColorGradingLUTStrength("LUT Strength", Range(0,2)) = 1 
 
         // Lightmapping stuff
         [ToggleUI] _BAKERY_LMSPEC ("Lightmap Specular", Float) = 0
         _BakeryLMSpecStrength("Lightmap Specular Strength", Float) = 1
+        _BakeryLMSpecRoughness("Lightmap Specular Roughness", Range(-1,1)) = 0
         [ToggleUI] _BAKERY_SHNONLINEAR ("Non-Linear SH", Float) = 0
         [ToggleUI]_BicubicSampling("Bicubic Sampling", Int) = 1
         [ToggleUI]_ApplyHeightOffset("Apply Height Offset", Int) = 0
@@ -343,6 +342,8 @@ Shader "Mochie/Standard Mobile" {
         
         // Render Settings
         [Enum(UnityEngine.Rendering.CullMode)]_Culling("Cull", Int) = 2
+        _OffsetFactor("Depth Offset Factor", Float) = 0
+        _OffsetUnits("Depth Offset Units", Float) = 0
         _QueueOffset("Queue Offset", Int) = 0
         [ToggleUI]_UnityFogToggle("Unity Fog", Int) = 1
         [ToggleUI]_VertexBaseColor("Vertex Base Color", Int) = 0
@@ -364,7 +365,15 @@ Shader "Mochie/Standard Mobile" {
         [HideInInspector]_AlphaToMask("Alpha Coverage", Int) = 0
         [HideInInspector]_SampleCustomLUT("Sample Custom LUT?", Int) = 0
         [HideInInspector]_ThisValueIsZero("But the compiler doesn't know that :3", Float) = 0
+        [HideInInspector]_MirrorWrap("Mirror Wrap", Vector) = (0,0,0,0)
         [ToggleUI]_MaterialDebugMode("Debug Mode", Int) = 0
+
+        // VRChat fallback
+        [HideInInspector]_Glossiness("Fallback Smoothness", Range(0,1)) = 0.5
+        [HideInInspector]_Metallic("Fallback Metallic", Range(0,1)) = 0
+        [HideInInspector]_BumpMap("Fallback Normal Map", 2D) = "bump" {}
+        [HideInInspector]_BumpScale("Fallback Normal Scale", Float) = 1
+        [HideInInspector]_Mode("Fallback Blending Mode", Float) = 0
     }
 
     CGINCLUDE
@@ -377,6 +386,7 @@ Shader "Mochie/Standard Mobile" {
             "RenderQueue"="Geometry"
             "PerformanceChecks"="False"
             "LTCGI"="_LTCGI"
+            "VRCFallback"="Standard"
         }
         Cull [_Culling]
         ZTest [_ZTest]
@@ -387,12 +397,13 @@ Shader "Mochie/Standard Mobile" {
             Tags {"LightMode" = "ForwardBase"}
             Blend [_SrcBlend] [_DstBlend]
             ZWrite [_ZWrite]
+            Offset [_OffsetFactor], [_OffsetUnits]
 
             CGPROGRAM
             #pragma target 5.0
             #pragma vertex vert
             #pragma fragment frag
-            #pragma shader_feature_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
+            #pragma shader_feature_local _ _ALPHATEST_ON _ALPHADITHER_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
             #pragma shader_feature_local _REFLECTIONS_ON
             #pragma shader_feature_local _SPECULAR_HIGHLIGHTS_ON
             #pragma shader_feature_local _ _WORKFLOW_PACKED_ON _WORKFLOW_SPECULAR_ON
@@ -420,9 +431,10 @@ Shader "Mochie/Standard Mobile" {
             #pragma shader_feature_local _MATERIAL_DEBUG_ON
             #pragma shader_feature_local _ _TIME_VRCHAT_ON _TIME_AUDIOLINK_ON
             #if defined(SHADER_API_MOBILE)
-                #pragma skip_variants VERTEXLIGHT_ON
+                #pragma skip_variants VERTEXLIGHT_ON DYNAMICLIGHTMAP_ON
             #endif
             #define BASE_PASS
+            #include "../Common/MobileSampler.cginc"
             #include "StandardDefines.cginc"
 
             ENDCG
@@ -434,12 +446,13 @@ Shader "Mochie/Standard Mobile" {
             Blend [_SrcBlend] One
             Fog {Color (0,0,0,0)}
             ZWrite Off
+            Offset [_OffsetFactor], [_OffsetUnits]
 
             CGPROGRAM
             #pragma target 5.0
             #pragma vertex vert
             #pragma fragment frag
-            #pragma shader_feature_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
+            #pragma shader_feature_local _ _ALPHATEST_ON _ALPHADITHER_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
             #pragma shader_feature_local _SPECULAR_HIGHLIGHTS_ON
             #pragma shader_feature_local _ _WORKFLOW_PACKED_ON _WORKFLOW_SPECULAR_ON
             #pragma shader_feature_local _NORMALMAP_ON
@@ -465,7 +478,7 @@ Shader "Mochie/Standard Mobile" {
             #pragma target 5.0
             #pragma vertex vert
             #pragma fragment frag
-            #pragma shader_feature_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
+            #pragma shader_feature_local _ _ALPHATEST_ON _ALPHADITHER_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
             #pragma shader_feature_local _ _WORKFLOW_PACKED_ON _WORKFLOW_SPECULAR_ON
             // #pragma multi_compile _ LOD_FADE_CROSSFADE
             #pragma multi_compile_instancing
@@ -488,7 +501,7 @@ Shader "Mochie/Standard Mobile" {
             #pragma target 5.0
             #pragma vertex vert
             #pragma fragment frag
-            #pragma shader_feature_local _ _ALPHATEST_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
+            #pragma shader_feature_local _ _ALPHATEST_ON _ALPHADITHER_ON _ALPHABLEND_ON _ALPHAPREMULTIPLY_ON
             #pragma shader_feature_local _ _WORKFLOW_PACKED_ON _WORKFLOW_SPECULAR_ON
             #pragma shader_feature_local _EMISSION_ON
             #pragma shader_feature_local _NORMALMAP_ON

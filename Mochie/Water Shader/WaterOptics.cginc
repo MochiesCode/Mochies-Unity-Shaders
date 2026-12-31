@@ -10,6 +10,15 @@ float4 _DepthTint;
 float GetFogAmount(){
     return _DepthEffectsToggle == 1 && _FogToggle == 1 ? _DepthTint.a : 0;
 }
+
+// Opaque water gets its color from the fog, so it always has it
+float GetSurfaceFogAmount(){
+    #if defined(_OPAQUE_MODE_ON)
+        return _DepthTint.a;
+    #else
+        return GetFogAmount();
+    #endif
+}
 float _FogDistance, _FogGradient;
 float4 _AbsorptionColor;
 float _AbsorptionDistance, _AbsorptionDepth;

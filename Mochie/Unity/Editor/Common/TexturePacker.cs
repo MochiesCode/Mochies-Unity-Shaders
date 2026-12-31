@@ -100,6 +100,11 @@ namespace Mochie {
             }
         }
 
+        // The selected materials that still use separate maps
+        public static Material[] GetUnpacked(Object[] targets, string workflow){
+            return Array.FindAll(Array.ConvertAll(targets, target => (Material)target), mat => mat.GetInt(workflow) == 0);
+        }
+
         internal static void DeleteTempFolder(){
             if (AssetDatabase.IsValidFolder(TempFolder))
                 AssetDatabase.DeleteAsset(TempFolder);
@@ -302,6 +307,11 @@ namespace Mochie {
                 importer.anisoLevel = result[2];
                 importer.filterMode = (FilterMode)result[3];
                 importer.userData = userData;
+                #if MOCHIE_AVATARS_SDK
+                // The avatars SDK blocks uploads without it
+                if (lastWanted == null)
+                    importer.streamingMipmaps = true;
+                #endif
             }
             return changed;
         }

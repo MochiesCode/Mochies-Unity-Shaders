@@ -77,7 +77,7 @@ float2 GetShoreFixLightmapUV(float2 lightmapUV, float2 rest){
 
 float4 SampleWaterLightmap(Texture2D tex, float2 uv){
     float4 col = tex.Sample(WATER_LIGHTMAP_SAMPLER, uv);
-    #if defined(SHADER_API_D3D11)
+    #if defined(SHADER_API_D3D11) && !defined(WATER_MOBILE)
         [branch]
         if (_BicubicSampling == 1)
             col = SampleLightmapTexBicubic(TEXTURE2D_PARAM(tex, WATER_LIGHTMAP_SAMPLER), uv);
@@ -96,8 +96,8 @@ float4 SampleWaterLightmap(Texture2D<min16float4> tex, float2 uv){
 #endif
 
 // Bakery's SH, RNM and MonoSH and Unity's directional lightmaps carry a direction, plain ones only L0. RNM's three directions
-// are in the mesh's tangent space, which on flat water is the rest frame around up along tangent
-void GetLightmapSH(float2 uv, float3 tangent, float3 up, out float3 L0, out float3 L1r, out float3 L1g, out float3 L1b){
+// are in the mesh's tangent space, which on flat water runs along the mesh's UVs around up
+void GetLightmapSH(float2 uv, float3 up, out float3 L0, out float3 L1r, out float3 L1g, out float3 L1b){
     L1r = 0;
     L1g = 0;
     L1b = 0;
@@ -107,8 +107,9 @@ void GetLightmapSH(float2 uv, float3 tangent, float3 up, out float3 L0, out floa
         float3 rnm0 = GetSaturation(DecodeLightmap(SampleWaterLightmap(_RNM0, uv)), _IndirectSaturation);
         float3 rnm1 = GetSaturation(DecodeLightmap(SampleWaterLightmap(_RNM1, uv)), _IndirectSaturation);
         float3 rnm2 = GetSaturation(DecodeLightmap(SampleWaterLightmap(_RNM2, uv)), _IndirectSaturation);
-        float3 t = normalize(tangent - up * dot(tangent, up));
-        float3 b = cross(t, up);
+        float2x2 along = GetMeshUVDirections();
+        float3 t = normalize(mul((float3x3)unity_ObjectToWorld, float3(along[0].x, 0, along[0].y)));
+        float3 b = normalize(mul((float3x3)unity_ObjectToWorld, float3(along[1].x, 0, along[1].y)));
         float3 basis0 = t * 0.816496581 + up * 0.577350269;
         float3 basis1 = t * -0.408248290 + b * 0.707106781 + up * 0.577350269;
         float3 basis2 = t * -0.408248290 - b * 0.707106781 + up * 0.577350269;
@@ -159,8 +160,7 @@ WaterLight GetLightmapLight(float3 L0, float3 L1r, float3 L1g, float3 L1b){
             #else
                 float3 bakedUp = baked * (0.25 + 0.5 * saturate(dir.y));
             #endif
-            if (_UdonMochieSkyLight.a <= 0)
-                light.sky = max(L0 + float3(L1r.y, L1g.y, L1b.y) - bakedUp, 0);
+            light.sky = max(L0 + float3(L1r.y, L1g.y, L1b.y) - bakedUp, 0);
             if (HasRealtimeSun())
                 light.sun *= saturate(dot(baked, float3(0.2126, 0.7152, 0.0722)) / _BakedSunDir.w);
             SetSunShare(light);
@@ -208,9 +208,12 @@ void GetSpecularOcclusion(float3 lightmap, float2 uv, out float reflections, out
 
 #if defined(BAKERY_LMSPEC)
 float _BakeryLMSpecStrength;
+float _BakeryLMSpecRoughness;
 
 // Lightmap Specular: the highlight of the lightmap's light from its dominant direction. Plain lightmaps have none
 float3 GetLightmapHighlight(float3 L0, float3 L1r, float3 L1g, float3 L1b, float3 normal, float3 viewDir, float roughBRDF, float3 f0){
+    float lmRough = saturate(sqrt(roughBRDF) + _BakeryLMSpecRoughness);
+    roughBRDF = max(lmRough * lmRough, 0.003);
     float3 dir = L1r * 0.2126 + L1g * 0.7152 + L1b * 0.0722;
     float len2 = dot(dir, dir);
     WaterLight light = (WaterLight)0;

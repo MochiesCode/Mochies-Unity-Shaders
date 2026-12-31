@@ -21,11 +21,8 @@ struct g2fWaterline {
 
 struct g2fWaterlinePrism {
     float4 pos : SV_POSITION;
-    float3 worldPos : TEXCOORD0;
-    // The prism's corners: x and z, the surface's height and the bottom's
-    nointerpolation float4 corner0 : TEXCOORD1;
-    nointerpolation float4 corner1 : TEXCOORD2;
-    nointerpolation float4 corner2 : TEXCOORD3;
+    // How far inside the prism's three sides and under its surface the pixel's point on the near plane is
+    centroid float4 inside : TEXCOORD0;
     UNITY_VERTEX_OUTPUT_STEREO
 };
 
@@ -96,6 +93,11 @@ NearPlaneFrame GetNearPlaneFrame(){
 
 float3 GetNearPlaneOffset(NearPlaneFrame f, float2 q){
     return f.origin + q.x * f.across + q.y * f.up;
+}
+
+// Not through world space, which is too coarse for the near plane far from the world's origin. Nothing here tests depth
+float4 GetNearPlaneClipPos(NearPlaneFrame f, float2 q){
+    return float4(q.x / f.aspect, q.y, 0.5, 1);
 }
 
 // The barycentric weights of a point over the triangle's corners, across the water (x and z)
@@ -198,21 +200,22 @@ void geomWaterline (triangle v2gWaterline input[3], inout TriangleStream<g2fWate
         GetNearSlicePlane(under),
         float3(1, 0, 0)
     };
+    // Half a pixel and a hair past the sides, so neighboring prisms overlap instead of leaving a seam
+    [unroll]
+    for (int s = 0; s < 3; s++)
+        planes[s].x += length(planes[s].yz) / _ScreenParams.y + 1e-5;
     NearSlice slice = ClipNearSlice(planes, 4, f.aspect);
     if (slice.count < 3)
         return;
 
-    float lowest = eyePos.y - GetNearPlaneReach() - WATERLINE_MARGIN;
     g2fWaterlinePrism o = (g2fWaterlinePrism)0;
     UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-    o.corner0 = float4(p0.xz, p0.y, min(lowest, p0.y) - WATERLINE_MARGIN);
-    o.corner1 = float4(p1.xz, p1.y, min(lowest, p1.y) - WATERLINE_MARGIN);
-    o.corner2 = float4(p2.xz, p2.y, min(lowest, p2.y) - WATERLINE_MARGIN);
-    // Just past the near plane, so it isn't clipped
     [loop]
     for (int j = 0; j < slice.count; j++){
-        o.worldPos = eyePos + GetNearPlaneOffset(f, slice.corners[GetNearSliceStripCorner(j, slice.count)]) * 1.01;
-        o.pos = UnityWorldToClipPos(o.worldPos);
+        float2 q = slice.corners[GetNearSliceStripCorner(j, slice.count)];
+        float3 terms = float3(1, q);
+        o.pos = GetNearPlaneClipPos(f, q);
+        o.inside = float4(dot(planes[0], terms), dot(planes[1], terms), dot(planes[2], terms), dot(planes[3], terms));
         stream.Append(o);
     }
 }
@@ -221,20 +224,10 @@ float4 fragWaterline (g2fWaterline i) : SV_Target {
     return 0;
 }
 
-// Marks the pixel where its point on the near plane is inside this prism: over the triangle, between the bottom and the surface.
-// Neighboring slices overlap, and marking twice changes nothing, so the overlap can't flip it
+// Marks the pixel where its point on the near plane is inside this prism. Neighboring slices overlap, and marking twice changes
+// nothing, so the overlap can't flip it
 float4 fragWaterlinePrism (g2fWaterlinePrism i) : SV_Target {
-    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-    float3 p = GetNearPlanePoint(i.worldPos - _WorldSpaceCameraPos);
-    float2 a = i.corner0.xy, b = i.corner1.xy, c = i.corner2.xy;
-    float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    float3 w = float3((c.x - b.x) * (p.z - b.y) - (c.y - b.y) * (p.x - b.x),
-                      (a.x - c.x) * (p.z - c.y) - (a.y - c.y) * (p.x - c.x),
-                      (b.x - a.x) * (p.z - a.y) - (b.y - a.y) * (p.x - a.x)) / (abs(area) > 1e-12 ? area : 1e-12);
-    // A hair past the edges, so neighboring prisms overlap instead of leaving a seam
-    clip(min(w.x, min(w.y, w.z)) + 1e-4);
-    clip(dot(w, float3(i.corner0.z, i.corner1.z, i.corner2.z)) - p.y);
-    clip(p.y - dot(w, float3(i.corner0.w, i.corner1.w, i.corner2.w)));
+    clip(i.inside);
     return 0;
 }
 

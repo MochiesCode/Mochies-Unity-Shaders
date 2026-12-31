@@ -82,7 +82,10 @@ namespace Mochie.ShaderUpgrader
                         SharedSpecularOcclusion("_IndirectSpecularOcclusionStrength", "_RealtimeSpecularOcclusionStrength")),
                     // Rain's texture sheet and droplet mask come off materials without rain droplets
                     new VersionStep("2.0.3",
-                        new CustomAction(context => StandardEditor.SetRainTextures(context.Material)))),
+                        new CustomAction(context => StandardEditor.SetRainTextures(context.Material))),
+                    // The ACES strength became the Tonemapping dropdown, and any amount of it is ACES now
+                    new VersionStep("2.1-beta.1",
+                        new TransformFloatPropertyValueAction("_ACES", "_Tonemapping", aces => aces > 0 ? 1 : 0))),
 
                 new VersionedShaderUpgradeInfo(new[] { "Mochie/Glass", "Mochie/Glass (Two Pass)" },
                     // Blur Quality became Blur Samples
@@ -446,6 +449,54 @@ namespace Mochie.ShaderUpgrader
                         new CustomAction(context => {
                             if (context.GetInt("_VRCFallback", 1) == 4)
                                 UberEditor.SetFallback(context.Material);
+                        })),
+                    // The ACES strength became the Tonemapping dropdown, and any amount of it is ACES now
+                    new VersionStep("2.1-beta.1",
+                        new TransformFloatPropertyValueAction("_ACES", "_Tonemapping", aces => aces > 0 ? 1 : 0),
+                        // Conditions is back, and 2.0 turned the realtime shadows down on Baked Lighting Only instead
+                        new CustomAction(context => {
+                            if (context.GetInt("_ShadowToggle") != 1 || context.GetInt("_ShadowConditions") != 2)
+                                return;
+                            if (context.GetFloat("_PointShadowStr", 1) > 0 || context.GetFloat("_SpotShadowStr", 1) > 0){
+                                context.Material.SetFloat("_ShadowConditions", 0);
+                                return;
+                            }
+                            if (context.GetInt("_RTSelfShadow", 1) == 1)
+                                context.Material.SetFloat("_DirShadowStr", 1);
+                            context.Material.SetFloat("_PointShadowStr", 1);
+                            context.Material.SetFloat("_SpotShadowStr", 1);
+                        }),
+                        // Emission 2 offsets and scrolls like Emission 1
+                        new CustomAction(context => {
+                            TextureContainer map = context.GetTexture("_EmissionMap2");
+                            Color scroll = context.GetColorOrVector("_EmissScroll2", Color.clear);
+                            context.Material.SetTextureOffset("_EmissionMap2", Vector2.Scale(map.offset, map.scale));
+                            context.Material.SetVector("_EmissScroll2", new Vector4(scroll.r * map.scale.x, scroll.g * map.scale.y) * 0.1f);
+                        }, new[] { "_EmissScroll2" }, clip => clip.TransformCurves("_EmissScroll2", speed => speed * 0.1f, component => component != "")),
+                        // Highlights had the specular color twice in the Specular workflows without a map
+                        new CustomAction(context => {
+                            int workflow = context.GetInt("_PBRWorkflow"), mode = context.GetInt("_Specular");
+                            float strength = 1;
+                            if ((workflow == 1 || workflow == 2) && context.GetTexture("_SpecGlossMap").texture == null){
+                                Color color = context.GetColorOrVector("_SpecCol", Color.white);
+                                strength = (QualitySettings.activeColorSpace == ColorSpace.Linear ? color.linear : color).maxColorComponent;
+                            }
+                            else if (!context.IsVariant)
+                                return;
+                            context.Material.SetFloat("_SpecStr", context.GetFloat("_SpecStr", 1) * (mode == 0 || mode == 2 ? strength : 1));
+                            context.Material.SetFloat("_LightVolumeSpecularityStrength", context.GetFloat("_LightVolumeSpecularityStrength", 1) * strength);
+                        }))),
+
+                new VersionedShaderUpgradeInfo(new[] { "Mochie/Particles", "Mochie/Particles Pro" },
+                    // Multiply x2 uses the color's alpha
+                    new VersionStep("2.1-beta.1",
+                        new CustomAction(context => {
+                            Color color = context.GetColorOrVector("_Color", Color.white);
+                            if (context.GetInt("_BlendMode") == 5)
+                                color.a = 1;
+                            else if (!context.IsVariant)
+                                return;
+                            context.Material.SetColor("_Color", color);
                         }))),
 
                 new VersionedShaderUpgradeInfo(new[] { "Mochie/Screen FX", "Mochie/Screen FX Pro" },
@@ -650,7 +701,7 @@ namespace Mochie.ShaderUpgrader
         [MenuItem("Assets/Mochie/Upgrade Selected Materials", true)]
         static bool ValidateUpgradeSelectedMaterials()
         {
-            return Selection.GetFiltered<Material>(SelectionMode.DeepAssets | SelectionMode.Assets).Length > 0;
+            return Selection.objects.Any(obj => obj is Material || AssetDatabase.IsValidFolder(AssetDatabase.GetAssetPath(obj)));
         }
 
         public static void UpgradeMaterials(IEnumerable<Material> materials)
@@ -685,8 +736,15 @@ namespace Mochie.ShaderUpgrader
                     }
 
                     var upgradedHere = new List<Material>();
-                    if(UpgradeMaterial(material, upgraded: upgradedHere))
-                        upgraded.UnionWith(upgradedHere);
+                    try
+                    {
+                        if(UpgradeMaterial(material, upgraded: upgradedHere))
+                            upgraded.UnionWith(upgradedHere);
+                    }
+                    catch(Exception ex)
+                    {
+                        Debug.LogError($"[MochieShaderUpgrader] Couldn't upgrade {AssetDatabase.GetAssetPath(material)}: {ex}", material);
+                    }
                 }
             }
             finally

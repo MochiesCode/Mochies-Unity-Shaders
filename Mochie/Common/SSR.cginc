@@ -116,7 +116,7 @@ float GetSSREdgeFade(float2 uvs, float edgeFade){
 #define SSR_FADE_ROUGHNESS 0.1
 #define SSR_MAX_ROUGHNESS 0.2
 
-float4 GetSSR(float3 wPos, float3 rayDir, float3 faceNormal, float roughness, float3 albedo, float metallic, float2 pixelPos, int steps, float edgeFade){
+float4 GetSSR(float3 wPos, float3 rayDir, float3 faceNormal, float roughness, float2 pixelPos, int steps, float edgeFade){
 
     float FdotR = dot(faceNormal, rayDir);
 
@@ -134,7 +134,6 @@ float4 GetSSR(float3 wPos, float3 rayDir, float3 faceNormal, float roughness, fl
         if (reflectionAlpha > 0){
             float blurRadius = 0.05 * (roughness * roughness) / (0.3 * 0.3);
             reflection.rgb = GetSSRBlur(hit.xy, blurRadius, noise.r);
-            reflection.rgb = lerp(reflection.rgb, reflection.rgb*albedo, smoothstep(0, 1.75, metallic));
             reflection.a = reflectionAlpha;
         }
 

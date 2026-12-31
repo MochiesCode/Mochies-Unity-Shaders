@@ -23,7 +23,7 @@ namespace Mochie {
         public static Texture2D patIconTex = (Texture2D)Resources.Load("Patreon_Icon", typeof(Texture2D));
         public static Texture2D cheeseIconTex = (Texture2D)Resources.Load("Cheese_Icon", typeof(Texture2D));
         public static GUIContent collapseLabel = new GUIContent(collapseIcon, "Collapse all foldout tabs.");
-        public static GUIContent packLabel = new GUIContent(packIcon, "Pack Textures: packs this tab's separate maps into one texture and switches to the packed workflow.");
+        public static GUIContent packLabel = new GUIContent(packIcon, "Pack Textures: Packs this tab's separate maps into one texture and switches to the packed workflow.");
         public static GUIContent resetLabel = new GUIContent(resetIcon, "Reset all properties in this tab to their default values.");
         public static GUIContent docsLabel = new GUIContent("Documentation", "Open this shader's documentation in your browser.");
         public const string docsURL = "https://docs.mochie.ca/";
@@ -98,6 +98,16 @@ namespace Mochie {
         public static bool IsMobileVersion(Material mat){
             return mat.shader.name.Contains("Mobile");
         }
+
+        // Third-party lights: their keywords need the package's shader files
+        public static bool AreaLitInstalled => Shader.Find("AreaLit/Standard") != null;
+        public static bool LTCGIInstalled => Shader.Find("LTCGI/Blur Prefilter") != null;
+
+        // Shaders with the properties of Unity's Standard, with metallic, specular and roughness setups
+        public static bool IsUnityMetallic(Shader shader) => shader != null && (shader.name == "Standard" || shader.name == "Silent/Filamented");
+        public static bool IsUnitySpecular(Shader shader) => shader != null && (shader.name == "Standard (Specular setup)" || shader.name == "Silent/Filamented (Specular setup)");
+        public static bool IsUnityRoughness(Shader shader) => shader != null && (shader.name == "Autodesk Interactive" || shader.name == "Silent/Filamented (Roughness setup)");
+        public static bool IsUnityStandard(Shader shader) => IsUnityMetallic(shader) || IsUnitySpecular(shader) || IsUnityRoughness(shader);
 
         public static bool IsMobileBuildTarget(){
             BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
@@ -652,6 +662,11 @@ namespace Mochie {
             menu.ShowAsContext();
         }
 
+        // The dash for several values on the next control
+        static void ShowMixed(MaterialProperty prop){
+            EditorGUI.showMixedValue = prop != null && prop.hasMixedValue;
+        }
+
         static void BeginProperty(Rect totalRect, MaterialProperty prop){
             TabClipboard.Record(prop);
             MaterialEditor.BeginProperty(totalRect, prop);
@@ -707,13 +722,16 @@ namespace Mochie {
             if (slider != null) BeginProperty(propRect, slider);
 
             EditorGUI.BeginChangeCheck();
+            ShowMixed(toggle);
             var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
             if (EditorGUI.EndChangeCheck() && toggle != null)
                 toggle.floatValue = tog;
 
             EditorGUI.BeginChangeCheck();
             EditorGUI.BeginDisabledGroup(toggle != null && toggle.floatValue == 0);
+            ShowMixed(slider);
             var slide = slider != null ? EditorGUI.Slider(sliderRect, slider.floatValue, slider.rangeLimits.x, slider.rangeLimits.y) : 0f;
+            EditorGUI.showMixedValue = false;
             EditorGUI.EndDisabledGroup();
             if (EditorGUI.EndChangeCheck() && slider != null)
                 slider.floatValue = slide;
@@ -742,13 +760,16 @@ namespace Mochie {
             if (slider != null) BeginProperty(propRect, slider);
 
             EditorGUI.BeginChangeCheck();
+            ShowMixed(toggle);
             var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
             if (EditorGUI.EndChangeCheck() && toggle != null)
                 toggle.floatValue = tog;
 
             EditorGUI.BeginChangeCheck();
             EditorGUI.BeginDisabledGroup(toggle != null && toggle.floatValue == 0);
+            ShowMixed(slider);
             var slide = slider != null ? (int)EditorGUI.Slider(sliderRect, slider.floatValue, slider.rangeLimits.x, slider.rangeLimits.y) : 0;
+            EditorGUI.showMixedValue = false;
             EditorGUI.EndDisabledGroup();
             if (EditorGUI.EndChangeCheck() && slider != null)
                 slider.floatValue = slide;
@@ -777,6 +798,7 @@ namespace Mochie {
             if (value != null) BeginProperty(propRect, value);
 
             EditorGUI.BeginChangeCheck();
+            ShowMixed(toggle);
             var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
             if (EditorGUI.EndChangeCheck() && toggle != null)
                 toggle.floatValue = tog;
@@ -786,9 +808,11 @@ namespace Mochie {
             Rect r1 = new Rect(sliderRect.xMax - 50f, sliderRect.y, 50f, sliderRect.height);
 
             EditorGUI.BeginChangeCheck();
+            ShowMixed(value);
             float val = value != null ? value.floatValue : 0f;
             val = GUI.HorizontalSlider(r0, val, min, max);
             val = EditorGUI.IntField(r1, (int)val);
+            EditorGUI.showMixedValue = false;
             if (EditorGUI.EndChangeCheck() && value != null)
                 value.floatValue = val;
             EditorGUI.EndDisabledGroup();
@@ -831,6 +855,7 @@ namespace Mochie {
             if (floatProp != null) BeginProperty(propRect, floatProp);
 
             EditorGUI.BeginChangeCheck();
+            ShowMixed(toggle);
             var tog = EditorGUI.Toggle(toggleRect, bold ? new GUIContent(" ") : label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
             if (EditorGUI.EndChangeCheck() && toggle != null)
                 toggle.floatValue = tog;
@@ -839,7 +864,9 @@ namespace Mochie {
 
             EditorGUI.BeginChangeCheck();
             EditorGUI.BeginDisabledGroup(toggle != null && toggle.floatValue == 0);
+            ShowMixed(floatProp);
             var floatVal = floatProp != null ? EditorGUI.FloatField(floatRect, floatProp.floatValue) : 0f;
+            EditorGUI.showMixedValue = false;
             EditorGUI.EndDisabledGroup();
             if (EditorGUI.EndChangeCheck() && floatProp != null)
                 floatProp.floatValue = floatVal;
@@ -864,21 +891,44 @@ namespace Mochie {
             if (floatProp != null) BeginProperty(propRect, floatProp);
 
             EditorGUI.BeginChangeCheck();
-            EditorGUI.showMixedValue = popup != null && popup.hasMixedValue;
+            ShowMixed(popup);
             int index = EditorGUI.Popup(popupRect, label, popup != null ? (int)popup.floatValue : 0, Array.ConvertAll(options, o => new GUIContent(o)));
-            EditorGUI.showMixedValue = false;
             if (EditorGUI.EndChangeCheck() && popup != null)
                 popup.floatValue = index;
 
             EditorGUI.BeginChangeCheck();
             EditorGUI.BeginDisabledGroup(popup != null && popup.floatValue == 0);
+            ShowMixed(floatProp);
             var floatVal = floatProp != null ? EditorGUI.FloatField(floatRect, floatProp.floatValue) : 0f;
+            EditorGUI.showMixedValue = false;
             EditorGUI.EndDisabledGroup();
             if (EditorGUI.EndChangeCheck() && floatProp != null)
                 floatProp.floatValue = floatVal;
 
             if (floatProp != null) MaterialEditor.EndProperty();
             if (popup != null) MaterialEditor.EndProperty();
+        }
+
+        // Toggle float for settings that aren't material properties. The mixed flags show a dash for multiple values
+        public static void ToggleFloat(GUIContent label, ref bool toggle, ref float value, bool mixedToggle, bool mixedValue, out bool toggleChanged, out bool valueChanged){
+            float lw = EditorGUIUtility.labelWidth;
+            float indent = lw + 20f;
+            Rect totalRect = EditorGUILayout.GetControlRect();
+            Rect toggleRect = new Rect(totalRect.x, totalRect.y, indent, totalRect.height);
+            Rect floatRect = new Rect(totalRect.x + indent, totalRect.y, totalRect.width - indent, totalRect.height);
+
+            EditorGUI.BeginChangeCheck();
+            EditorGUI.showMixedValue = mixedToggle;
+            toggle = EditorGUI.Toggle(toggleRect, label, toggle);
+            toggleChanged = EditorGUI.EndChangeCheck();
+
+            EditorGUI.BeginChangeCheck();
+            EditorGUI.showMixedValue = mixedValue;
+            EditorGUI.BeginDisabledGroup(!toggle);
+            value = EditorGUI.FloatField(floatRect, value);
+            EditorGUI.EndDisabledGroup();
+            valueChanged = EditorGUI.EndChangeCheck();
+            EditorGUI.showMixedValue = false;
         }
 
         public static void Vector3FieldToggle(string label, MaterialProperty toggle, MaterialProperty vec){
@@ -902,6 +952,7 @@ namespace Mochie {
             if (vec != null) BeginProperty(propRect, vec);
 
             EditorGUI.BeginChangeCheck();
+            ShowMixed(toggle);
             var tog = EditorGUI.Toggle(toggleRect, label, (toggle != null && toggle.floatValue == 1)) ? 1f : 0f;
             if (EditorGUI.EndChangeCheck() && toggle != null)
                 toggle.floatValue = tog;
@@ -912,6 +963,7 @@ namespace Mochie {
             EditorGUI.BeginDisabledGroup(toggle != null && toggle.floatValue == 0);
 
             EditorGUI.BeginChangeCheck();
+            ShowMixed(vec);
 
             // X Field
             Rect fieldRect = new Rect(vecRect.x, vecRect.y, fieldWidth, vecRect.height);
@@ -926,6 +978,7 @@ namespace Mochie {
             fieldRect.width = vecRect.xMax - fieldRect.x;
             newVec.z = EditorGUI.FloatField(fieldRect, "Z", newVec.z);
 
+            EditorGUI.showMixedValue = false;
             if (EditorGUI.EndChangeCheck() && vec != null)
                 vec.vectorValue = newVec;
 
@@ -1152,21 +1205,25 @@ namespace Mochie {
 
             float propWidth = totalRect.width - lw;
             Rect minValRect = new Rect(totalRect.x + lw, totalRect.y, 45f, totalRect.height);
-            GUI.Label(minValRect, minR.ToString(numFormat));
+            GUI.Label(minValRect, minRange != null && minRange.hasMixedValue ? "\u2014" : minR.ToString(numFormat));
 
             float sliderX = minValRect.xMax + offset0;
             float sliderWidth = propWidth - 97f;
             Rect sliderRect = new Rect(sliderX, totalRect.y, sliderWidth, totalRect.height);
 
+            float oldMin = minR, oldMax = maxR;
             EditorGUI.BeginChangeCheck();
             EditorGUI.MinMaxSlider(sliderRect, ref minR, ref maxR, minLimit, maxLimit);
             if (EditorGUI.EndChangeCheck()){
-                if (minRange != null) minRange.floatValue = Mathf.Floor(minR * 100f) / 100f;
-                if (maxRange != null) maxRange.floatValue = Mathf.Clamp(Mathf.Floor(maxR * 100f) / 100f, (minRange != null ? minRange.floatValue : 0f) + 0.01f, 2f);
+                if (minR != oldMin) minR = Mathf.Min(Mathf.Round(minR * 100f) / 100f, maxLimit - 0.01f);
+                if (maxR != oldMax) maxR = Mathf.Round(maxR * 100f) / 100f;
+                maxR = Mathf.Clamp(maxR, minR + 0.01f, maxLimit);
+                if (minRange != null && minR != oldMin) minRange.floatValue = minR;
+                if (maxRange != null && maxR != oldMax) maxRange.floatValue = maxR;
             }
 
             Rect maxValRect = new Rect(totalRect.x + lw + propWidth - 45f, totalRect.y, 45f, totalRect.height);
-            GUI.Label(maxValRect, maxR.ToString(numFormat));
+            GUI.Label(maxValRect, maxRange != null && maxRange.hasMixedValue ? "\u2014" : maxR.ToString(numFormat));
 
             if (maxRange != null) MaterialEditor.EndProperty();
             if (minRange != null) MaterialEditor.EndProperty();
@@ -1437,9 +1494,16 @@ namespace Mochie {
                 if(me.HelpBoxWithButton(
                     EditorGUIUtility.TrTextContent("Trilinear filtering is required, and aniso is recommended."),
                     EditorGUIUtility.TrTextContent("Fix Now"))) {
-                    tex.filterMode = FilterMode.Trilinear;
-                    tex.anisoLevel = 1;
-                    EditorUtility.SetDirty(tex);
+                    if(AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(tex)) is TextureImporter importer) {
+                        importer.filterMode = FilterMode.Trilinear;
+                        importer.anisoLevel = 1;
+                        importer.SaveAndReimport();
+                    }
+                    else {
+                        tex.filterMode = FilterMode.Trilinear;
+                        tex.anisoLevel = 1;
+                        EditorUtility.SetDirty(tex);
+                    }
                 }
                 return;
             }

@@ -10,7 +10,7 @@ namespace Mochie {
         
     public class GlassEditor : ShaderGUI, IPostMaterialUpgradeCallback, IBuildTargetSyncCallback {
 
-        public static Dictionary<Material, Toggles> foldouts = new Dictionary<Material, Toggles>();
+        public static FoldoutStates foldouts = new FoldoutStates();
         Toggles toggles = new Toggles(new string[] {
             "Shader Variant",
             "Surface",
@@ -27,11 +27,13 @@ namespace Mochie {
             "Render Settings"
         }, 2, "Glass-Shader");
 
-        string versionLabel = "v1.17.1";
+        string versionLabel = "v1.18";
+        const string TwoPassSuffix = " (Two Pass)";
 
         // Shader Variant
         MaterialProperty _ShadingModel = null;
         MaterialProperty _TimeSource = null;
+        MaterialProperty _TwoPass = null;
 
         // Surface
         MaterialProperty _Workflow = null;
@@ -92,6 +94,7 @@ namespace Mochie {
         MaterialProperty _IndirectSaturation = null;
         MaterialProperty _BAKERY_LMSPEC = null;
         MaterialProperty _BakeryLMSpecStrength = null;
+        MaterialProperty _BakeryLMSpecRoughness = null;
         MaterialProperty _BakeryMode = null;
         MaterialProperty _BicubicSampling = null;
         MaterialProperty _IgnoreRealtimeGI = null;
@@ -165,20 +168,23 @@ namespace Mochie {
                     property.SetValue(this, FindProperty(property.Name, props));
             }
             Material mat = (Material)me.target;
-            bool isTwoPass = mat.shader.name.Contains("(Two Pass)"); 
+            bool isTwoPass = _TwoPass.floatValue == 1;
+            bool isMobile = MGUI.IsMobileVersion(mat);
 
             if (!foldouts.ContainsKey(mat))
                 foldouts.Add(mat, toggles);
 
-            if (mat.GetInt("_MaterialResetCheck") == 0){
-                mat.SetInt("_MaterialResetCheck", 1);
-                SetKeywords(mat);
-                SetBlendMode(mat);
+            foreach (Material target in me.targets){
+                if (target.GetInt("_MaterialResetCheck") == 0){
+                    target.SetInt("_MaterialResetCheck", 1);
+                    SetKeywords(target);
+                    SetBlendMode(target);
+                }
             }
 
-            Rect header = MGUI.DoHeader(isTwoPass ? "TWO PASS GLASS" : "GLASS");
+            Rect header = MGUI.DoHeader("GLASS" + (isMobile ? " MOBILE" : ""));
 
-            bool mobile = MGUI.IsMobileBuildTarget();
+            bool mobile = isMobile || MGUI.IsMobileBuildTarget();
             int blendMode = mobile && _BlendMode.floatValue == 0 ? 1 : (int)_BlendMode.floatValue;
 
             List<string> depthFeatures = new List<string>();
@@ -197,14 +203,20 @@ namespace Mochie {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_ShadingModel, Tips.specularShadingModelLabel);
-                            me.ShaderProperty(_TimeSource, Tips.timeSourceLabel);
+                            if (!isMobile)
+                                me.ShaderProperty(_TimeSource, Tips.timeSourceLabel);
                             if (mobile)
                                 MGUI.EnumPopup(_BlendMode, Tips.blendingModeLabel, new[] {"Premultiplied", "Opaque"}, new[] {1, 2}, 0);
                             else
                                 me.ShaderProperty(_BlendMode, Tips.blendingModeLabel);
-                            me.ShaderProperty(_SamplingMode, Tips.glassSamplingModeLabel);
-                            if (_SamplingMode.floatValue == 1)
-                                me.ShaderProperty(_StochasticSharpness, Tips.stochasticSharpnessLabel);
+                            if (!isMobile){
+                                me.ShaderProperty(_SamplingMode, Tips.glassSamplingModeLabel);
+                                if (_SamplingMode.floatValue == 1)
+                                    me.ShaderProperty(_StochasticSharpness, Tips.stochasticSharpnessLabel);
+                            }
+                            MGUI.ToggleGroup(mat.parent != null);
+                            me.ShaderProperty(_TwoPass, Tips.twoPassLabel);
+                            MGUI.ToggleGroupEnd();
                         });
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_TexCoordSpace, Tips.texCoordSpaceLabel);
@@ -227,6 +239,8 @@ namespace Mochie {
                             me.ShaderProperty(_Workflow, Tips.workflowLabel);
                             if (blendMode == 0)
                                 me.ShaderProperty(_GrabpassTint, Tips.grabpassTintLabel);
+                            else if (isMobile && blendMode == 1)
+                                me.ShaderProperty(_GrabpassTint, Tips.glassTintLabel);
                             me.ShaderProperty(_SpecularityTint, Tips.specularityTintLabel);
                             me.ShaderProperty(_BaseColorTint, Tips.baseColorTintLabel);
                         });
@@ -316,7 +330,7 @@ namespace Mochie {
                                 me.ShaderProperty(_EmissionParallaxDepth, Tips.parallaxOffsetLabel);
                             MGUI.ToggleGroupEnd();
                         });
-                        if ((blendMode == 1 || blendMode == 2) && _EmissionParallaxDepth.floatValue > 0){
+                        if (!isMobile && (blendMode == 1 || blendMode == 2) && _EmissionParallaxDepth.floatValue > 0){
                             MGUI.ToggleGroup(!emissionOn);
                             MGUI.PropertyGroup(()=>{
                                 me.ShaderProperty(_BlurSamples, Tips.blurSamplesLabel);
@@ -329,40 +343,42 @@ namespace Mochie {
                 Foldouts.EndFoldout();
 
                 // Rain
-                if (Foldouts.DoFoldout(foldouts, mat, me, _RainToggle, "Rain", Foldouts.Style.StandardToggle)) {
-                    MGUI.ToggleGroup(_RainToggle.floatValue == 0);
-                    MGUI.PropertyGroupParent(()=>{
-                        MGUI.PropertyGroup(()=>{
-                            me.ShaderProperty(_RainMode, Tips.modeLabel);
+                if (!isMobile){
+                    if (Foldouts.DoFoldout(foldouts, mat, me, _RainToggle, "Rain", Foldouts.Style.StandardToggle)) {
+                        MGUI.ToggleGroup(_RainToggle.floatValue == 0);
+                        MGUI.PropertyGroupParent(()=>{
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_RainMode, Tips.modeLabel);
+                            });
+                            if (_RainMode.floatValue == 0)
+                                RainDroplets(me);
+                            else if (_RainMode.floatValue == 1)
+                                RainRipples(me);
                         });
-                        if (_RainMode.floatValue == 0)
-                            RainDroplets(me);
-                        else if (_RainMode.floatValue == 1)
-                            RainRipples(me);
-                    });
-                    if (_RainMode.floatValue == 2){
-                        if (Foldouts.DoFoldout(foldouts, mat, "Droplets", Foldouts.Style.Thin)) {
-                            MGUI.PropertyGroupParent(()=>RainDroplets(me));
-                        }
-                        Foldouts.EndFoldout();
+                        if (_RainMode.floatValue == 2){
+                            if (Foldouts.DoFoldout(foldouts, mat, "Droplets", Foldouts.Style.Thin)) {
+                                MGUI.PropertyGroupParent(()=>RainDroplets(me));
+                            }
+                            Foldouts.EndFoldout();
 
-                        if (Foldouts.DoFoldout(foldouts, mat, "Ripples", Foldouts.Style.Thin)) {
-                            MGUI.PropertyGroupParent(()=>RainRipples(me));
-                        }
-                        Foldouts.EndFoldout();
+                            if (Foldouts.DoFoldout(foldouts, mat, "Ripples", Foldouts.Style.Thin)) {
+                                MGUI.PropertyGroupParent(()=>RainRipples(me));
+                            }
+                            Foldouts.EndFoldout();
 
-                        if (Foldouts.DoFoldout(foldouts, mat, "Both", Foldouts.Style.Thin)) {
-                            MGUI.PropertyGroupParent(()=>RainBoth(me));
+                            if (Foldouts.DoFoldout(foldouts, mat, "Both", Foldouts.Style.Thin)) {
+                                MGUI.PropertyGroupParent(()=>RainBoth(me));
+                            }
+                            Foldouts.EndFoldout();
+                            MGUI.Space6();
                         }
-                        Foldouts.EndFoldout();
-                        MGUI.Space6();
+                        MGUI.ToggleGroupEnd();
                     }
-                    MGUI.ToggleGroupEnd();
+                    Foldouts.EndFoldout();
                 }
-                Foldouts.EndFoldout();
 
                 // AreaLit
-                if (Shader.Find("AreaLit/Standard") != null){
+                if (MGUI.AreaLitInstalled){
                     if (Foldouts.DoFoldout(foldouts, mat, me, _AreaLitToggle, "AreaLit", Foldouts.Style.StandardToggle)) {
                         MGUI.PropertyGroupParent(()=>{
                             MGUI.ToggleGroup(_AreaLitToggle.floatValue == 0);
@@ -393,14 +409,9 @@ namespace Mochie {
                     }
                     Foldouts.EndFoldout();
                 }
-                else {
-                    _AreaLitToggle.floatValue = 0f;
-                    mat.SetInt("_AreaLitToggle", 0);
-                    mat.DisableKeyword("_AREALIT_ON");
-                }
 
                 // LTCGI
-                if (Shader.Find("LTCGI/Blur Prefilter") != null){
+                if (MGUI.LTCGIInstalled){
                     if (Foldouts.DoFoldout(foldouts, mat, me, _LTCGI, "LTCGI", Foldouts.Style.StandardToggle)) {
                         MGUI.PropertyGroupParent(()=>{
                             MGUI.ToggleGroup(_LTCGI.floatValue == 0);
@@ -413,11 +424,6 @@ namespace Mochie {
                         });
                     }
                     Foldouts.EndFoldout();
-                }
-                else {
-                    _LTCGI.floatValue = 0;
-                    mat.SetInt("_LTCGI", 0);
-                    mat.DisableKeyword("LTCGI");
                 }
 
                 // Light Volumes
@@ -441,6 +447,8 @@ namespace Mochie {
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_BakeryMode, Tips.bakeryModeLabel);
                             MGUI.ToggleFloat(me, Tips.bakerySpecularHighlightsLabel, _BAKERY_LMSPEC, _BakeryLMSpecStrength);
+                            if (_BAKERY_LMSPEC.floatValue == 1)
+                                me.ShaderProperty(_BakeryLMSpecRoughness, Tips.roughnessModifierLabel);
                         });
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_LightmappedSpecularity, Tips.lightmappedSpecularityLabel);
@@ -450,7 +458,8 @@ namespace Mochie {
                         });
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_BicubicSampling, Tips.bicubicLightmapLabel);
-                            me.ShaderProperty(_IgnoreRealtimeGI, Tips.ignoreRealtimeGILabel);
+                            if (!isMobile)
+                                me.ShaderProperty(_IgnoreRealtimeGI, Tips.ignoreRealtimeGILabel);
                         });
                     });
                 }
@@ -460,7 +469,8 @@ namespace Mochie {
                 if (Foldouts.DoFoldout(foldouts, mat, "Render Settings", Foldouts.Style.Standard)) {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
-                            _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
+                            if (!_QueueOffset.hasMixedValue)
+                                _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
                             me.ShaderProperty(_QueueOffset, Tips.queueOffsetLabel);
                             MGUI.SpaceN1();
                             MGUI.DummyProperty(Tips.renderQueueLabel, mat.renderQueue.ToString());
@@ -476,9 +486,19 @@ namespace Mochie {
                 foreach (Material target in me.targets)
                     SetKeywords(target);
             }
-            SetBlendMode(mat);
+            foreach (Material target in me.targets)
+                SetBlendMode(target);
             MGUI.Space10();
             MGUI.DoFooter(versionLabel, "Glass-Shader");
+
+            if (Event.current.type != EventType.Layout){
+                foreach (Material target in me.targets){
+                    if (SwapTwoPassShader(target, true)){
+                        SetBlendMode(target);
+                        SetKeywords(target);
+                    }
+                }
+            }
         }
 
         void RainDroplets(TabMaterialEditor me){
@@ -519,19 +539,21 @@ namespace Mochie {
         }
 
         void DoPackTextures(MaterialEditor me){
-            Undo.RecordObjects(me.targets, "Pack Textures");
+            Material[] mats = TexturePacker.GetUnpacked(me.targets, "_Workflow");
+            Undo.RecordObjects(mats, "Pack Textures");
             bool allPacked = true;
-            foreach (Material target in me.targets)
+            foreach (Material target in mats)
                 allPacked &= PackPBRTextures(target);
             if (allPacked){
-                _Workflow.floatValue = 1f;
-                _OcclusionChannel.floatValue = 0f;
-                _RoughnessChannel.floatValue = 1f;
-                _MetallicChannel.floatValue = 2f;
-                _PackedMetallicStrength.floatValue = 1f;
-                _PackedRoughnessStrength.floatValue = 1f;
-                _PackedOcclusionStrength.floatValue = 1f;
-                foreach (Material target in me.targets){
+                foreach (Material target in mats){
+                    Undo.RecordObject(target, "Pack Textures");
+                    target.SetInt("_Workflow", 1);
+                    target.SetInt("_OcclusionChannel", 0);
+                    target.SetInt("_RoughnessChannel", 1);
+                    target.SetInt("_MetallicChannel", 2);
+                    target.SetFloat("_PackedMetallicStrength", 1f);
+                    target.SetFloat("_PackedRoughnessStrength", 1f);
+                    target.SetFloat("_PackedOcclusionStrength", 1f);
                     SetKeywords(target);
                     SetBlendMode(target);
                 }
@@ -564,13 +586,14 @@ namespace Mochie {
 
         void SetKeywords(Material mat){
             bool isEmissive = (mat.globalIlluminationFlags & MaterialGlobalIlluminationFlags.EmissiveIsBlack) == 0;
-            bool isTwoPass = mat.shader.name.Contains("(Two Pass)"); 
-            bool rain = mat.GetInt("_RainToggle") == 1;
+            bool isTwoPass = mat.GetInt("_TwoPass") == 1;
+            bool isMobile = MGUI.IsMobileVersion(mat);
+            bool rain = mat.GetInt("_RainToggle") == 1 && !isMobile;
             int rainMode = mat.GetInt("_RainMode");
             MGUI.SetKeyword(mat, "_EMISSION_ON", isEmissive);
             MGUI.SetKeyword(mat, "_WORKFLOW_PACKED_ON", mat.GetInt("_Workflow") == 1);
             MGUI.SetKeyword(mat, "_FILAMENT_ON", mat.GetInt("_ShadingModel") == 1);
-            MGUI.SetKeyword(mat, "_STOCHASTIC_SAMPLING_ON", mat.GetInt("_SamplingMode") == 1);
+            MGUI.SetKeyword(mat, "_STOCHASTIC_SAMPLING_ON", mat.GetInt("_SamplingMode") == 1 && !isMobile);
             MGUI.SetKeyword(mat, "_NORMALMAP_ON", mat.GetTexture("_NormalMap"));
             MGUI.SetKeyword(mat, "_RAIN_ON", rain);
             MGUI.SetKeyword(mat, "_RAINMODE_RIPPLE", rain && rainMode == 1);
@@ -578,12 +601,13 @@ namespace Mochie {
             SetRainTextures(mat);
             MGUI.SetKeyword(mat, "_LIGHTVOLUMES_ON", mat.GetInt("_LightVolumesToggle") == 1);
             MGUI.SetKeyword(mat, "_LIGHTVOLUMES_PERLIGHT_ON", mat.GetInt("_LightVolumesToggle") == 1 && mat.GetInt("_LightVolumeSpecularity") == 2);
-            MGUI.SetKeyword(mat, "_AREALIT_ON", mat.GetInt("_AreaLitToggle") == 1);
-            MGUI.SetKeyword(mat, "_OPAQUELIGHTS_OFF", mat.GetInt("_AreaLitToggle") == 1 && mat.GetInt("_OpaqueLights") == 0);
-            MGUI.SetKeyword(mat, "LTCGI", mat.GetInt("_LTCGI") == 1);
+            bool areaLit = mat.GetInt("_AreaLitToggle") == 1 && MGUI.AreaLitInstalled;
+            MGUI.SetKeyword(mat, "_AREALIT_ON", areaLit);
+            MGUI.SetKeyword(mat, "_OPAQUELIGHTS_OFF", areaLit && mat.GetInt("_OpaqueLights") == 0);
+            MGUI.SetKeyword(mat, "LTCGI", mat.GetInt("_LTCGI") == 1 && MGUI.LTCGIInstalled);
             MGUI.SetKeyword(mat, "_REFLECTIONS_ON", mat.GetInt("_ReflectionsToggle") == 1);
             MGUI.SetKeyword(mat, "_SPECULAR_HIGHLIGHTS_ON", mat.GetInt("_SpecularToggle") == 1);
-            MGUI.SetKeyword(mat, "_SSR_ON", mat.GetInt("_SSRToggle") == 1 && mat.GetInt("_BlendMode") == 0 && !isTwoPass && SSRCanShow(mat));
+            MGUI.SetKeyword(mat, "_SSR_ON", mat.GetInt("_SSRToggle") == 1 && mat.GetInt("_BlendMode") == 0 && !isTwoPass && !isMobile && SSRCanShow(mat));
             MGUI.SetKeyword(mat, "BAKERY_SH", mat.GetInt("_BakeryMode") == 1);
             MGUI.SetKeyword(mat, "BAKERY_RNM", mat.GetInt("_BakeryMode") == 2);
             MGUI.SetKeyword(mat, "BAKERY_MONOSH", mat.GetInt("_BakeryMode") == 3);
@@ -595,7 +619,7 @@ namespace Mochie {
         }
 
         public static void SetRainTextures(Material mat){
-            MGUI.SetRainTextures(mat, mat.GetInt("_RainToggle") == 1 && mat.GetInt("_RainMode") != 1);
+            MGUI.SetRainTextures(mat, !MGUI.IsMobileVersion(mat) && mat.GetInt("_RainToggle") == 1 && mat.GetInt("_RainMode") != 1);
         }
 
         static bool SSRCanShow(Material mat){
@@ -607,8 +631,32 @@ namespace Mochie {
         }
 
         public void SyncToBuildTarget(Material mat, bool mobile){
-            if (mat.GetInt("_BlendMode") == 0)
+            string mobileShader = mat.shader.name.EndsWith(TwoPassSuffix) ? "Hidden/Mochie/Glass Mobile" + TwoPassSuffix : "Mochie/Glass Mobile";
+            if (MobileShaderSwap.Swap(mat, mobile, mobileShader)){
+                SwapTwoPassShader(mat, false);
+                SetBlendMode(mat);
+                SetKeywords(mat);
+            }
+            else if (mat.GetInt("_BlendMode") == 0 && !MGUI.IsMobileVersion(mat))
                 SetGrabpassMode(mat, mobile);
+        }
+
+        static string GetTwoPassPairName(string shaderName){
+            if (shaderName.EndsWith(TwoPassSuffix))
+                return shaderName.Substring("Hidden/".Length, shaderName.Length - "Hidden/".Length - TwoPassSuffix.Length);
+            return "Hidden/" + shaderName + TwoPassSuffix;
+        }
+
+        static bool SwapTwoPassShader(Material mat, bool recordUndo){
+            if (mat.parent != null || (mat.GetInt("_TwoPass") == 1) == mat.shader.name.EndsWith(TwoPassSuffix))
+                return false;
+            Shader shader = Shader.Find(GetTwoPassPairName(mat.shader.name));
+            if (shader == null)
+                return false;
+            if (recordUndo)
+                Undo.RecordObject(mat, "Two Pass");
+            MobileShaderSwap.SetShader(mat, shader);
+            return true;
         }
 
         static void SetGrabpassMode(Material mat, bool mobile){
@@ -618,7 +666,10 @@ namespace Mochie {
         }
 
         static void SetBlendMode(Material mat){
+            bool isMobile = MGUI.IsMobileVersion(mat);
             int blendMode = mat.GetInt("_BlendMode");
+            if (isMobile && blendMode == 0)
+                blendMode = 1;
             // float roughness = mat.GetFloat("_Roughness");
             // bool rainToggle = mat.GetInt("_RainMode") > 0;
             // bool hasNormal = mat.GetTexture("_NormalMap") && mat.GetFloat("_NormalStrength") > 0;
@@ -656,10 +707,20 @@ namespace Mochie {
                     break;
                 default: break;
             }
+            if (isMobile){
+                Color tint = mat.GetColor("_GrabpassTint");
+                mat.SetShaderPassEnabled("Always", blendMode == 1 && (tint.r < 1 || tint.g < 1 || tint.b < 1));
+            }
+        }
+
+        public override void OnClosed(Material mat){
+            base.OnClosed(mat);
+            mat.SetShaderPassEnabled("Always", true);
         }
 
         public override void AssignNewShaderToMaterial(Material mat, Shader oldShader, Shader newShader) {
             base.AssignNewShaderToMaterial(mat, oldShader, newShader);
+            mat.SetInt("_TwoPass", newShader.name.EndsWith(TwoPassSuffix) ? 1 : 0);
             MGUI.ClearKeywords(mat);
             SetBlendMode(mat);
             SetKeywords(mat);
@@ -668,5 +729,10 @@ namespace Mochie {
         public void OnAfterMaterialUpgraded(Material mat){
             SetKeywords(mat);
         }
+
+        public override void ValidateMaterial(Material mat) => VariantSetup.Queue(mat, variant => {
+            SetBlendMode(variant);
+            SetKeywords(variant);
+        });
     }
 }

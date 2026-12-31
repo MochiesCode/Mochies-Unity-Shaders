@@ -182,8 +182,12 @@ void ApplyRefraction(g2f i, lighting l, masks m, inout float3 albedo){
 }
 #endif
 
-bool ToonRampOn(){
-    return _ShadowToggle == 1 && _ToonRampToggle == 1;
+bool ShadowsOn(bool realtimeLight){
+    return _ShadowToggle == 1 && _ShadowConditions != (realtimeLight ? 2 : 1);
+}
+
+bool ToonRampOn(bool realtimeLight){
+    return ShadowsOn(realtimeLight) && _ToonRampToggle == 1;
 }
 
 float GetShadowStrength(){
@@ -194,7 +198,7 @@ float GetShadowStrength(){
     #else
         float strength = _DirShadowStr;
     #endif
-    return strength * _RealtimeShadowToggle * _ShadowToggle;
+    return ShadowsOn(true) ? strength * _RealtimeShadowToggle : 0;
 }
 
 bool UsesToonShadow(){
@@ -205,7 +209,7 @@ bool UsesToonShadow(){
     #else
         int toon = _DirShadowToon;
     #endif
-    return ToonRampOn() && toon == 1;
+    return ToonRampOn(true) && toon == 1;
 }
 
 float SmoothShadow(float shadow){
@@ -227,6 +231,23 @@ float GetRealtimeShadow(lighting l, masks m){
     #else
         return l.rtShadow;
     #endif
+}
+
+float GetLightVolumeStrength(){
+    return _UdonLightVolumeEnabled == 1 && _LightVolumesToggle == 1 ? _LightVolumeStrength : 0;
+}
+
+// Clipping each color to 1 would hide the Light Volumes in bright light
+float3 ClampLight(float3 col){
+    float brightness = max(max(col.r, col.g), col.b);
+    return lerp(min(col, 1), col / max(brightness, 1), GetLightVolumeStrength());
+}
+
+// The sun can't add more light than the Light Volumes give, or it would hide them
+float3 LimitToLightVolumes(float3 sunCol){
+    float3 volumeCol = max(float3(probeSHAr.w, probeSHAg.w, probeSHAb.w), 0);
+    float strength = _UdonLightVolumeCount > 0 ? GetLightVolumeStrength() : 0;
+    return lerp(sunCol, min(sunCol, volumeCol), strength);
 }
 
 #if defined(_SHADING_ON)
@@ -374,10 +395,8 @@ float3 GetMatcapNormal(g2f i, lighting l, Texture2D tex, float strength, float2 
         float2 uv = ApplyScaleOffset(i.rawUV, scaleOffset);
         uv += GetTime().y*scroll;
         float3 normalMap = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, sampler_MainTex, uv), strength); 
-        matcapNormal = normalize(normalMap.x * l.tangent + normalMap.y * l.binormal + normalMap.z * i.normal);
-        if (mixNormals){
-            matcapNormal = BlendNormals(matcapNormal, l.normal);
-        }
+        float3 baseNormal = mixNormals ? l.normal : l.normalMesh;
+        matcapNormal = normalize(normalMap.x * l.tangent + normalMap.y * l.binormal + normalMap.z * baseNormal);
     }
     return matcapNormal;
 }
@@ -437,8 +456,7 @@ void ApplyMatcap(g2f i, lighting l, masks m, inout float3 environment, inout flo
 
 void ApplyDithering(g2f i, inout float3 ramp){
     if (_DitheredShadows == 1){
-        float slice = Average(ramp) * 0.9375;
-        float3 dither = GetDitherMask(i.pos.xy, slice) - 0.01;
+        float dither = step(Bayer8x8(i.pos.xy), Average(ramp)) - 0.01;
         ramp = lerp(dither, 1, ramp);
     }
 }
@@ -466,7 +484,7 @@ float ShadowedNdotL(float NdotL, float shadow){
 float3 GetForwardRamp(g2f i, lighting l, masks m, float atten, float scatterAtten){
     float3 ramp = 1;
     UNITY_BRANCH
-    if (ToonRampOn()){
+    if (ToonRampOn(l.lightEnv)){
         float detailShadow = MOCHIE_SAMPLE_TEX2D_SAMPLER(_DetailShadowMap, sampler_MainTex, i.rawUV).r;
         float NdotL = l.NdotL * detailShadow;
         float rampPos = lerp(_RampPos, saturate(_RampPos), l.lightEnv);
@@ -497,21 +515,22 @@ float3 GetForwardRamp(g2f i, lighting l, masks m, float atten, float scatterAtte
 
 float3 GetAddRamp(g2f i, lighting l, masks m, float shadows, float atten){
     float3 ramp = 1;
-    if (ToonRampOn()){
+    if (ToonRampOn(true)){
         float detailShadow = MOCHIE_SAMPLE_TEX2D_SAMPLER(_DetailShadowMap, sampler_MainTex, i.rawUV).r;
         float NdotL = l.NdotL * detailShadow;
-        ramp = GetToonRamp(NdotL, _RampPos);
+        float rampPos = saturate(_RampPos);
+        ramp = GetToonRamp(NdotL, rampPos);
         #if defined(_SUBSURFACE_ON)
             float wrapNdotL = WrapNdotL(l.NdotL) * detailShadow;
-            float3 wrapRamp = GetToonRamp(wrapNdotL, _RampPos);
+            float3 wrapRamp = GetToonRamp(wrapNdotL, rampPos);
         #endif
         [branch]
         if (UsesToonShadow() && GetShadowStrength() > 0){
             float shadowStr = GetShadowStrength();
             float smoothShadows = SmoothShadow(shadows);
-            ramp = lerp(ramp, GetToonRamp(ShadowedNdotL(NdotL, smoothShadows), _RampPos), shadowStr);
+            ramp = lerp(ramp, GetToonRamp(ShadowedNdotL(NdotL, smoothShadows), rampPos), shadowStr);
             #if defined(_SUBSURFACE_ON)
-                wrapRamp = GetToonRamp(ShadowedNdotL(wrapNdotL, lerp(1, smoothShadows, _ScatterShadow * shadowStr)), _RampPos);
+                wrapRamp = GetToonRamp(ShadowedNdotL(wrapNdotL, lerp(1, smoothShadows, _ScatterShadow * shadowStr)), rampPos);
             #endif
         }
         #if defined(_SUBSURFACE_ON)
@@ -521,18 +540,6 @@ float3 GetAddRamp(g2f i, lighting l, masks m, float shadows, float atten){
         ApplyDithering(i, ramp);
     }
     return ramp * GetSoftShadow(shadows, l, m) * atten;
-}
-
-// Implementation from Google Filament
-// https://google.github.io/filament/Filament.md.html#lighting/imagebasedlights/anisotropy
-float3 GetAnisoReflDir(lighting l){
-    float anisotropy = 1;
-    float3 anisotropicDirection = anisotropy >= 0.0 ? l.binormal : l.tangent;
-    float3 anisotropicTangent = cross(anisotropicDirection, l.viewDir);
-    float3 anisotropicNormal = cross(anisotropicTangent, anisotropicDirection);
-    float3 bentNormal = normalize(lerp(l.normal, anisotropicNormal, anisotropy));
-    float3 r = reflect(-l.viewDir, bentNormal);
-    return r;
 }
 
 // 	Implementation from Google Filament
@@ -615,19 +622,19 @@ float GetToonSpecTerm(lighting l, float roughness){
     return saturate((lobe - borderMin) / clamp(borderMax - borderMin + fwidth(lobe), 0.0001, 1));
 }
 
-void GetSpecFresTerm(g2f i, lighting l, masks m, inout float3 specularTerm, inout float3 fresnelTerm, float3 specCol, float roughness, inout int steps){
+void GetSpecFresTerm(g2f i, lighting l, masks m, inout float3 specularTerm, inout float3 fresnelTerm, float3 specCol, float3 specTint, float roughness, inout int steps){
 
     // GGX
     #if GGX_SPECULAR
         specularTerm = GetGGXTerm(l, roughness) * _SpecStr; 
-        fresnelTerm = FresnelTerm(specCol, l.LdotH);
+        fresnelTerm = FresnelTerm(specCol, l.LdotH) * specTint;
         steps = _SharpSpecStr;
 
     // Anisotropic
     #elif defined(_SPECULAR_ANISO_ON)
         specularTerm = GetAnisoTerm(i, l, m) * _AnisoStr;
-        fresnelTerm = FresnelTerm(specCol, l.LdotH);
-        fresnelTerm = lerp(1, fresnelTerm, metallic);
+        fresnelTerm = FresnelTerm(specCol, l.LdotH) * specTint;
+        fresnelTerm = lerp(_SpecCol.rgb, fresnelTerm, metallic);
         steps = _AnisoSteps;
 
     // Combined
@@ -635,8 +642,8 @@ void GetSpecFresTerm(g2f i, lighting l, masks m, inout float3 specularTerm, inou
         float ggx = GetGGXTerm(l, roughness);
         float aniso = GetAnisoTerm(i, l, m);
         specularTerm = lerp(aniso * _AnisoStr, ggx * _SpecStr, 1-m.anisoMask);
-        fresnelTerm = FresnelTerm(specCol, l.LdotH);
-        fresnelTerm = lerp(lerp(1, fresnelTerm, metallic), fresnelTerm, 1-m.anisoMask);
+        fresnelTerm = FresnelTerm(specCol, l.LdotH) * specTint;
+        fresnelTerm = lerp(lerp(_SpecCol.rgb, fresnelTerm, metallic), fresnelTerm, 1-m.anisoMask);
         steps = lerp(_AnisoSteps, _SharpSpecStr, 1-m.anisoMask);
     #endif
 
@@ -685,6 +692,15 @@ float3 GetLightVolumeHighlight(lighting l, float3 worldPos, float3 albedo, float
     return highlight;
 }
 
+// Ambient light fills in half of a shadow at most, or it would hide it in bright worlds
+float3 ShadeLight(float3 litCol, float3 ambientCol, float3 atten){
+    litCol = lerp(litCol, ClampLight(litCol), _ColorPreservation);
+    float ambient = max(max(ambientCol.r, ambientCol.g), ambientCol.b);
+    float ambientMax = max(max(litCol.r, litCol.g), litCol.b) * 0.5;
+    float3 shadeCol = ambientCol * min(1, ambientMax / max(ambient, 0.0001));
+    return lerp(shadeCol, litCol, atten);
+}
+
 float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, float3 specCol, float3 reflCol, float omr, float smoothness, float3 atten, float metallic, float scatterAtten){
     float percepRough = 1-smoothness;
     float brdfRoughness = percepRough * percepRough;
@@ -711,21 +727,26 @@ float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, 
     float diffuseTerm = DisneyDiffuse(l, m, percepRough);
     float3 specLight = l.indirectCol + (l.directCol + l.vLightCol) * diffuseTerm;
     float3 specAtten = atten;
+    float3 lighting = 0;
     #if FORWARD_PASS
+        float3 litCol = l.indirectCol + l.directCol * diffuseTerm;
         [branch]
         if (l.lightEnv && GetShadowStrength() > 0 && !UsesToonShadow()){
             float shadow = GetSoftShadow(l.rtShadow, l, m);
-            l.directCol = _LightingModel == 1 ? lerp(l.shadeCol, l.directCol, shadow) : l.directCol * shadow;
+            l.directCol = lerp(l.shadeCol, l.directCol, shadow);
             specAtten *= shadow;
         }
+        if (_LightingModel == 1)
+            lighting = lerp(l.rampShadeCol, l.directCol, atten) * diffuseTerm;
+        else
+            lighting = ShadeLight(litCol, l.indirectCol, specAtten);
+        lighting += l.vLightCol * diffuseTerm;
+    #else
+        lighting = l.directCol * atten * diffuseTerm;
     #endif
     if (_StaticLightDirToggle == 0)
         specAtten *= GetHorizonFade(max(_WorldSpaceLightPos0.y, l.lightDir.y));
 
-    l.directCol = lerp(l.rampShadeCol, l.directCol, atten);
-    l.directCol += l.vLightCol;
-
-    float3 lighting = l.indirectCol + l.directCol * diffuseTerm;
     float3 specular = 0;
     float3 reflections = 0;
     float3 environment = 0;
@@ -744,13 +765,20 @@ float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, 
         if (m.specularMask > 0){
             float3 fresnelTerm = 1;
             float3 specularTerm = 1;
+            float3 specTint = _SpecCol.rgb;
+            #if defined(_SPECULAR_WORKFLOW_ON)
+                // specCol has it already
+                if (_UseSpecMap == 0)
+                    specTint = 1;
+            #endif
             [branch]
             if (l.lightEnv || !(_UdonLightVolumeEnabled == 1 && _LightVolumeSpecularity != 0 && _LightVolumesToggle == 1)){
-                float3 specBiasCol = lerp(specCol, albedo, _SpecBiasOverride*_SpecBiasOverrideToggle);
-                GetSpecFresTerm(i, l, m, specularTerm, fresnelTerm, specBiasCol, specRough, _SharpSpecStr);
-                specular = lerp(specLight, 1, _ManualSpecBright) * specularTerm * fresnelTerm * m.specularMask * _SpecCol * specAtten;
+                float specBias = _SpecBiasOverride*_SpecBiasOverrideToggle;
+                float3 specBiasCol = lerp(specCol, albedo, specBias);
+                GetSpecFresTerm(i, l, m, specularTerm, fresnelTerm, specBiasCol, lerp(specTint, _SpecCol.rgb, specBias), specRough, _SharpSpecStr);
+                specular = lerp(specLight, 1, _ManualSpecBright) * specularTerm * fresnelTerm * m.specularMask * specAtten;
             }
-            specular += GetLightVolumeHighlight(l, i.worldPos, albedo.rgb, specCol, smoothness, metallic) * _SpecCol;
+            specular += GetLightVolumeHighlight(l, i.worldPos, albedo.rgb, specCol, smoothness, metallic) * specTint;
             [branch]
             if (_SharpSpecular == 1)
                 specular = floor(specular * _SharpSpecStr) / _SharpSpecStr;
@@ -765,16 +793,13 @@ float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, 
         if (m.reflectionMask > 0){										
             float surfaceReduction = (1.0 / (brdfRoughness*brdfRoughness + 1.0)) * saturate(lerp(1, (l.NdotL + 0.3), _LightingBasedIOR));
             float grazingTerm = saturate(smoothness + (1-omr));
-            reflections = surfaceReduction * reflCol * FresnelLerp(specCol, grazingTerm, lerp(1, l.NdotV, _FresnelStrength*_FresnelToggle));
+            float3 reflectivity = surfaceReduction * FresnelLerp(specCol, grazingTerm, lerp(1, l.NdotV, _FresnelStrength*_FresnelToggle));
+            reflections = reflCol * reflectivity;
             #if SSR_ENABLED
                 [branch]
                 if (_VRSSR == 1 || IsNotVR()){
-                    #if defined(_SPECULAR_WORKFLOW_ON)
-                        float4 SSRColor = GetSSR(i.worldPos, l.reflectionDir, normalize(i.normal), 1-smoothness, specCol, max(max(specCol.r, specCol.g), specCol.b), i.pos.xy, _SSRSteps, _EdgeFade);
-                    #else
-                        float4 SSRColor = GetSSR(i.worldPos, l.reflectionDir, normalize(i.normal), 1-smoothness, albedo.rgb, metallic, i.pos.xy, _SSRSteps, _EdgeFade);
-                    #endif
-                    reflections = lerp(reflections, SSRColor.rgb, SSRColor.a * _Alpha);
+                    float4 SSRColor = GetSSR(i.worldPos, l.reflectionDir, normalize(i.normal), 1-smoothness, i.pos.xy, _SSRSteps, _EdgeFade);
+                    reflections = lerp(reflections, SSRColor.rgb * reflectivity, SSRColor.a * _Alpha);
                 }
             #endif
             reflections *= m.reflectionMask * _ReflectionStr;
@@ -812,6 +837,9 @@ float3 GetMochieBRDF(g2f i, lighting l, masks m, float4 diffuse, float4 albedo, 
 float4 GetDiffuse(lighting l, float4 albedo, float atten){
     float4 diffuse;
     float3 lightCol = atten * l.directCol + l.indirectCol + l.vLightCol;
+    #if FORWARD_PASS
+        lightCol = ClampLight(lightCol);
+    #endif
     diffuse.rgb = albedo.rgb;
     diffuse.rgb *= lightCol;
     diffuse.rgb = clamp(diffuse.rgb, 0, albedo.rgb);

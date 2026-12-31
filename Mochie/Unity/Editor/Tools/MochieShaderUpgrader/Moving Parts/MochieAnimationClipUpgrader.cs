@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Mochie.ShaderUpgrader
 {
@@ -14,11 +15,25 @@ namespace Mochie.ShaderUpgrader
     {
         const string VersionMarkerPrefix = "MochieClipVersion:";
 
+        // Shader versions the project's clips were last upgraded to. In ProjectSettings, so a new Library doesn't upgrade them again
+        const string ClipVersionsPath = "ProjectSettings/MochieClipVersions.txt";
+
+        // Shaders added after 2.0, which clips from before them can't animate. Add new ones here
+        static readonly Dictionary<string, int> AddedShaders = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            { "Mochie/Glass Mobile", MaterialVersionStamp.Encode("2.1-beta.1") },
+            { "Mochie/Skybox", MaterialVersionStamp.Encode("2.1-beta.1") },
+            { "Mochie/Skybox Pro", MaterialVersionStamp.Encode("2.1-beta.1") },
+            { "Mochie/Skybox Mobile", MaterialVersionStamp.Encode("2.1-beta.1") }
+        };
+
         class Rule
         {
             public int Version;
             public HashSet<string> Family;
             public IAnimationUpgradeAction Action;
+            // Other families' rules for the same property, which convert it the same way
+            public List<Rule> Twins;
         }
 
         static List<Shader> _projectShaders;
@@ -26,28 +41,60 @@ namespace Mochie.ShaderUpgrader
         [MenuItem("Tools/Mochie/Upgrade Animation Clips", priority = 22)]
         public static void UpgradeAllClipsMenu()
         {
-            var clips = FindClipsNeedingUpgrade();
+            var rules = GetRules(family => 0);
+            var clips = FindClips(rules);
             if(clips.Count == 0)
             {
                 EditorUtility.DisplayDialog("Mochie Shader Upgrader", "No animation clips animate properties of older Mochie shader versions.", "OK");
                 return;
             }
 
+            string names = string.Join("\n", clips.Take(10).Select(Path.GetFileName)) + (clips.Count > 10 ? $"\nand {clips.Count - 10} more" : "");
             if(EditorUtility.DisplayDialog("Mochie Shader Upgrader",
-                $"Found {clips.Count} animation clip(s) animating properties that were renamed or changed in newer versions of Mochie's shaders.\n\nUpgrading adds curves for the new properties and keeps the old ones.",
+                $"Found {clips.Count} animation clip(s) animating properties that were renamed or changed since older versions of Mochie's shaders:\n\n{names}\n\nOnly upgrade clips made with an older version. Clips made with this version can look the same, and upgrading those changes their values.",
                 "Upgrade", "Cancel"))
             {
-                UpgradeClips(clips);
+                UpgradeClips(clips, rules);
             }
+        }
+
+        /// <summary>
+        /// Upgrades the project's clips from the versions they were last upgraded to, or from <paramref name="oldestMaterial"/> the first time
+        /// </summary>
+        public static void UpgradeProjectClips(int oldestMaterial)
+        {
+            var recorded = MochieMaterialImporter.ReadShaderVersions(ClipVersionsPath);
+            int GetClipVersion(HashSet<string> family) => family.Where(recorded.ContainsKey).Select(name => recorded[name]).DefaultIfEmpty(oldestMaterial).Max();
+            var rules = GetRules(GetClipVersion);
+            bool finished = UpgradeClips(FindClips(rules), rules);
+
+            // Cancelled clips keep the version they're still at, so the next update picks them up
+            var versions = new Dictionary<string, int>(recorded, StringComparer.Ordinal);
+            foreach(var installed in MochieMaterialImporter.GetInstalledShaderVersions())
+            {
+                if(finished)
+                    versions[installed.Key] = recorded.TryGetValue(installed.Key, out int version) ? Math.Max(version, installed.Value) : installed.Value;
+                else if(!recorded.ContainsKey(installed.Key))
+                    versions[installed.Key] = Math.Min(installed.Value, GetClipVersion(VersionedShaderUpgradeInfo.GetFamily(installed.Key)));
+            }
+            MochieMaterialImporter.WriteShaderVersions(ClipVersionsPath, versions);
+        }
+
+        /// <summary>
+        /// Upgrades clips that came with materials, the oldest of them made with <paramref name="oldestMaterial"/>
+        /// </summary>
+        public static void UpgradeImportedClips(IEnumerable<string> assetPaths, int oldestMaterial)
+        {
+            var rules = GetRules(family => oldestMaterial);
+            UpgradeClips(FindClips(rules, assetPaths), rules);
         }
 
         /// <summary>
         /// Clip files with curves an upgrade would add or change
         /// </summary>
-        public static List<string> FindClipsNeedingUpgrade(IEnumerable<string> assetPaths = null)
+        static List<string> FindClips(List<Rule> rules, IEnumerable<string> assetPaths = null)
         {
             var result = new List<string>();
-            var rules = GetRules();
             if(rules.Count == 0)
                 return result;
 
@@ -81,18 +128,17 @@ namespace Mochie.ShaderUpgrader
         }
 
         /// <summary>
-        /// Upgrades the clips in the given files and saves them
+        /// Upgrades the clips in the given files and saves them, false if cancelled
         /// </summary>
-        public static int UpgradeClips(IEnumerable<string> assetPaths)
+        static bool UpgradeClips(List<string> paths, List<Rule> rules)
         {
-            var rules = GetRules();
-            var paths = assetPaths?.Where(IsClipFile).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if(rules.Count == 0 || paths == null || paths.Count == 0)
-                return 0;
+            if(paths.Count == 0)
+                return true;
 
             int version = rules.Max(rule => rule.Version);
             var changed = new List<string>();
             bool showProgress = paths.Count > 10;
+            bool cancelled = false;
 
             try
             {
@@ -100,7 +146,10 @@ namespace Mochie.ShaderUpgrader
                 for(int i = 0; i < paths.Count; i++)
                 {
                     if(showProgress && EditorUtility.DisplayCancelableProgressBar("Upgrading Mochie Animation Clips", $"Processing {Path.GetFileName(paths[i])} ({i + 1}/{paths.Count})", (float)i / paths.Count))
+                    {
+                        cancelled = true;
                         break;
+                    }
 
                     if(UpgradeClipFile(paths[i], rules, dryRun: false))
                         changed.Add(paths[i]);
@@ -113,7 +162,7 @@ namespace Mochie.ShaderUpgrader
             }
 
             if(changed.Count == 0)
-                return 0;
+                return !cancelled;
 
             foreach(string path in changed)
                 AssetDatabase.SaveAssetIfDirty(AssetDatabase.GUIDFromAssetPath(path));
@@ -138,13 +187,13 @@ namespace Mochie.ShaderUpgrader
             }
 
             Debug.Log($"[MochieShaderUpgrader] Upgraded {changed.Count} animation clip file(s): {string.Join(", ", changed.Select(Path.GetFileName))}");
-            return changed.Count;
+            return !cancelled;
         }
 
         /// <summary>
-        /// Does a shader outside <paramref name="family"/> declare both properties
+        /// Does a shader outside <paramref name="family"/> declare both properties, as numbers or as colors and vectors
         /// </summary>
-        public static bool IsDeclaredElsewhere(string sourceProperty, string targetProperty, IReadOnlyCollection<string> family, out string shaderName)
+        public static bool IsDeclaredElsewhere(string sourceProperty, string targetProperty, IReadOnlyCollection<string> family, out string shaderName, bool isNumber = true)
         {
             shaderName = null;
             if(_projectShaders == null)
@@ -162,7 +211,7 @@ namespace Mochie.ShaderUpgrader
                 // Mochie's hidden shaders are copies in a family, stubs that draw nothing or bake shaders, so no clip animates them on their own
                 if(shader.name.StartsWith("Hidden/Mochie/", StringComparison.Ordinal))
                     continue;
-                if(Declares(shader, sourceProperty) && Declares(shader, targetProperty))
+                if(Declares(shader, sourceProperty, isNumber) && Declares(shader, targetProperty, isNumber))
                 {
                     shaderName = shader.name;
                     return true;
@@ -171,14 +220,18 @@ namespace Mochie.ShaderUpgrader
             return false;
         }
 
-        static bool Declares(Shader shader, string property)
+        static bool Declares(Shader shader, string property, bool isNumber)
         {
-            if(shader.FindPropertyIndex(property) >= 0)
-                return true;
+            int index = shader.FindPropertyIndex(property);
+            if(index >= 0)
+                return isNumber == (shader.GetPropertyType(index) is ShaderPropertyType.Float or ShaderPropertyType.Range or ShaderPropertyType.Int);
             return property.EndsWith("_ST", StringComparison.Ordinal) && shader.FindPropertyIndex(property.Substring(0, property.Length - 3)) >= 0;
         }
 
-        static List<Rule> GetRules()
+        /// <summary>
+        /// Rules newer than the version that clips without a marker are at, per shader family
+        /// </summary>
+        static List<Rule> GetRules(Func<HashSet<string>, int> unmarkedVersion)
         {
             var rules = new List<Rule>();
             foreach(var info in MochieShaderMaterialAutoUpgrade.ShaderUpgrades.OfType<VersionedShaderUpgradeInfo>())
@@ -194,15 +247,31 @@ namespace Mochie.ShaderUpgrader
                         currentVersion = Math.Max(currentVersion, version);
                 }
 
+                int fromVersion = unmarkedVersion(family);
                 foreach(var step in info.Steps)
                 {
-                    if(step.ToVersion > currentVersion)
+                    if(step.ToVersion > currentVersion || step.ToVersion <= fromVersion)
                         continue;
                     foreach(var action in step.Upgrade.PropertyActions.OfType<IAnimationUpgradeAction>())
                         rules.Add(new Rule { Version = step.ToVersion, Family = family, Action = action });
                 }
             }
+
+            foreach(var rule in rules)
+                rule.Twins = rules.Where(other => !other.Family.Overlaps(rule.Family) && other.Action.AnimatedProperties.Intersect(rule.Action.AnimatedProperties).Any()).ToList();
             return rules.OrderBy(rule => rule.Version).ToList();
+        }
+
+        /// <summary>
+        /// Shaders that don't make a rule ambiguous: the ones it's for, and the ones a clip that still needs it can't animate
+        /// </summary>
+        static HashSet<string> GetRuleShaders(Rule rule, List<Rule> pending)
+        {
+            var shaders = new HashSet<string>(rule.Family, StringComparer.Ordinal);
+            foreach(var twin in rule.Twins.Where(pending.Contains))
+                shaders.UnionWith(twin.Family);
+            shaders.UnionWith(AddedShaders.Where(added => added.Value >= rule.Version).Select(added => added.Key));
+            return shaders;
         }
 
         static bool UpgradeClipFile(string path, List<Rule> rules, bool dryRun)
@@ -210,7 +279,8 @@ namespace Mochie.ShaderUpgrader
             var importer = AssetImporter.GetAtPath(path);
             bool canTrack = importer != null && CanTrackVersion(importer);
             int clipVersion = canTrack ? ReadVersion(importer) : 0;
-            if(rules.All(rule => rule.Version <= clipVersion))
+            var pending = rules.Where(rule => rule.Version > clipVersion).ToList();
+            if(pending.Count == 0)
                 return false;
 
             bool anyChanged = false;
@@ -220,11 +290,13 @@ namespace Mochie.ShaderUpgrader
                     Undo.RegisterCompleteObjectUndo(clip, "Upgrade Mochie Animation Clip");
 
                 var context = new AnimationClipContext(clip, canTrack, dryRun);
-                foreach(var rule in rules)
+                var ran = new HashSet<Rule>();
+                foreach(var rule in pending)
                 {
-                    if(rule.Version <= clipVersion)
+                    if(rule.Twins.Any(ran.Contains))
                         continue;
-                    context.ShaderFamily = rule.Family;
+                    ran.Add(rule);
+                    context.ShaderFamily = GetRuleShaders(rule, pending);
                     rule.Action.UpgradeClip(context);
                 }
 

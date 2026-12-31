@@ -152,6 +152,21 @@ float2x2 GetFlipbookUVPerRest(){
     return float2x2(perRest[0] * _NormalMapFlipbookScale.x, perRest[1] * _NormalMapFlipbookScale.y);
 }
 
+// The directions the mesh's UVs run along over its own xz, u in the first row and v in the second
+float2x2 GetMeshUVDirections(){
+    float side = determinant(float2x2(_RestToUV0.xy, _RestToUV1.xy)) < 0 ? -1 : 1;
+    return float2x2(normalize(float2(_RestToUV1.y, -_RestToUV1.x) * side + 1e-8), normalize(float2(-_RestToUV0.y, _RestToUV0.x) * side + 1e-8));
+}
+
+// A texture's bumps as tilts along rest x and z
+float2 GetBumpTilt(float2 bumps){
+    float2 tilt = -bumps;
+    [branch]
+    if (!IsWorldSpace())
+        tilt = mul(bumps, GetMeshUVDirections());
+    return tilt;
+}
+
 // The surface's texture coordinates per meter of world xz, and at world xz 0, for code without a surface pixel to read them from.
 // In UV mode they come from the editor's fit of the mesh's UVs at the rest height
 float2x2 GetSurfaceUVPerMeter(float restHeight, out float2 uvAtOrigin){
@@ -184,14 +199,14 @@ float2x2 GetSurfaceUVPerMeter(float restHeight, out float2 uvAtOrigin){
     // The wave flipbook moves the surface as today's: red against the texture's x, green against its y, each divided by the
     // flipbook's scale, and blue up, all around 0.5. It doesn't tilt the surface, since the normal map flipbook made with it
     // carries its slopes in finer detail
-    void AddFlipbookWaves(inout WaterSurface s, float2 rest, float lod){
+    void AddFlipbookWaves(inout WaterSurface s, float2 rest, float lod, float strength){
         float width, height, frames;
         _VertOffsetFlipbook.GetDimensions(width, height, frames);
         FlipbookFrames f = GetFlipbookFrames(frames, _VertOffsetFlipbookSpeed);
         float2 uv = GetFlipbookUV(rest);
         float3 a = _VertOffsetFlipbook.SampleLevel(water_trilinear_repeat_sampler, float3(uv, f.frame0), lod).rgb;
         float3 b = _VertOffsetFlipbook.SampleLevel(water_trilinear_repeat_sampler, float3(uv, f.frame1), lod).rgb;
-        float3 move = (lerp(a, b, f.blend) - 0.5) * _VertOffsetFlipbookStrength;
+        float3 move = (lerp(a, b, f.blend) - 0.5) * (_VertOffsetFlipbookStrength * strength);
         // The rest directions the texture's x and y run along
         float2x2 m = GetFlipbookUVPerRest();
         float handedness = sign(determinant(m));
@@ -206,7 +221,7 @@ float2x2 GetSurfaceUVPerMeter(float restHeight, out float2 uvAtOrigin){
 float2 WarpWavePos(float2 pos){
     #if !defined(WATER_MOBILE)
         if (_WaveWarpStrength > 0 && _TANoiseTex_TexelSize.z >= 64)
-            pos += (tanoise3(float3(pos * _WaveWarpScale, GetTime().y * _WaveWarpSpeed)).xy * 2 - 1) * _WaveWarpStrength;
+            pos += (tanoise3(float3(pos * _WaveWarpScale, GetFoldedTime() * _WaveWarpSpeed)).xy * 2 - 1) * _WaveWarpStrength;
     #endif
     return pos;
 }
@@ -240,12 +255,17 @@ GerstnerWaves GetGerstnerWaves(){
 // The waves too short for a pixel: each fades out smoothly from 4 pixels a wavelength to about 1.7, measured from the rest
 // position's steps across the screen together, so far water doesn't alias them into moiré, noise and patterns that slide, and
 // the fades have no corners. Returns the slope variance the faded part held, which the surface's roughness takes some of instead
+// VR fades them from 8 pixels to about 3.3, since the head's small movements make shorter ones flicker
 float FilterPixelWaves(inout GerstnerWaves w, float2 restDX, float2 restDY){
     float variance = 0;
     [unroll]
     for (int n = 0; n < 4; n++){
         float cycles = length(float2(dot(w.wave[n].xy, restDX), dot(w.wave[n].xy, restDY))) / UNITY_TWO_PI;
-        float keep = 1 - smoothstep(0.25, 0.6, cycles);
+        #if defined(USING_STEREO_MATRICES)
+            float keep = 1 - smoothstep(0.125, 0.3, cycles);
+        #else
+            float keep = 1 - smoothstep(0.25, 0.6, cycles);
+        #endif
         float slope = w.wave[n].w * length(w.wave[n].xy);
         variance += (1 - keep * keep) * 0.5 * slope * slope;
         w.wave[n].w *= keep;
@@ -296,7 +316,9 @@ WaterSurface GetWaterSurface(GerstnerWaves waves, float2 rest, float lod, bool s
     s.foam = 0;
     float shore = 0;
     WATER_PRO_SHORE(shore, rest)
-    shore = max(shore, GetEdgeCalm(rest));
+    // Everything but the shore waves calms down toward the edge
+    float calm = GetEdgeCalm(rest);
+    shore = max(shore, calm);
     float mask = GetWaveMask(rest);
     [branch]
     if (mask > 0){
@@ -306,9 +328,9 @@ WaterSurface GetWaterSurface(GerstnerWaves waves, float2 rest, float lod, bool s
         #if defined(_VERT_FLIPBOOK_ON)
             [branch]
             if (_VertOffsetToggle == 1)
-                AddFlipbookWaves(s, rest, slopes ? flipbookWaveLod : 0);
+                AddFlipbookWaves(s, rest, slopes ? flipbookWaveLod : 0, 1 - calm);
         #endif
-        WATER_PRO_WAVES(s, rest, lod, slopes)
+        WATER_PRO_WAVES(s, rest, lod, slopes, 1 - calm)
         WATER_PRO_SHORE_WAVES(s, waves, rest, slopes)
         ScaleWaterSurface(s, mask);
     }
@@ -321,7 +343,15 @@ float GetWaveHeight(GerstnerWaves waves){
     [unroll]
     for (int n = 0; n < 4; n++)
         height += abs(waves.wave[n].w);
+    #if defined(_VERT_FLIPBOOK_ON)
+        height += _VertOffsetToggle * 0.5 * abs(_VertOffsetFlipbookStrength);
+    #endif
     return height;
+}
+
+// The same in world space, which the object's own scale changes in UV mode
+float GetWorldWaveHeight(GerstnerWaves waves){
+    return GetWaveHeight(waves) * (IsWorldSpace() ? 1 : abs(unity_ObjectToWorld._m11));
 }
 
 float3 GetWaterSurfaceNormal(WaterSurface s){
@@ -367,7 +397,8 @@ WaterSurface GetCausticsWaterSurface(GerstnerWaves waves, float2 rest, float rea
     variance = 0;
     float shore = 0;
     WATER_PRO_SHORE(shore, rest)
-    shore = max(shore, GetEdgeCalm(rest));
+    float calm = GetEdgeCalm(rest);
+    shore = max(shore, calm);
     float mask = GetWaveMask(rest);
     [branch]
     if (mask > 0){
@@ -378,9 +409,9 @@ WaterSurface GetCausticsWaterSurface(GerstnerWaves waves, float2 rest, float rea
         #if defined(_VERT_FLIPBOOK_ON)
             [branch]
             if (_VertOffsetToggle == 1)
-                AddFlipbookWaves(s, rest, 0);
+                AddFlipbookWaves(s, rest, 0, 1 - calm);
         #endif
-        WATER_PRO_CAUSTICS_WAVES(s, curvature, variance, rest, reach, blur)
+        WATER_PRO_CAUSTICS_WAVES(s, curvature, variance, rest, reach, blur, 1 - calm)
         WATER_PRO_SHORE_CAUSTICS(s, curvature, variance, waves, rest, reach)
         ScaleWaterSurface(s, mask);
         curvature *= mask;

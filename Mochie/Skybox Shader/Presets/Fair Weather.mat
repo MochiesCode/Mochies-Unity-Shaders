@@ -1,0 +1,233 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Fair Weather
+  m_Shader: {fileID: 4800000, guid: 52d81ef0d819478686f3c7dbefb88740, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _AtmosphereDepth:
+        m_Texture: {fileID: 2800000, guid: e30ec7a5b3f522b4e80ec630cfa6fc1e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _AtmosphereMultiscatter:
+        m_Texture: {fileID: 2800000, guid: b5548de0d07963744871125282406a13, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CloudDetailTex:
+        m_Texture: {fileID: 11700000, guid: a38de4005c5e793459d3819a671a28f8, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CloudMap:
+        m_Texture: {fileID: 2800000, guid: 2d6df18a0227cdc4688d704fd68e3a4f, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CloudShapeTex:
+        m_Texture: {fileID: 11700000, guid: dc2d903f283d2fd40a98ca20aa428dd7, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _HighCloudTex:
+        m_Texture: {fileID: 2800000, guid: 2c8e918423de2db4f818e699caf7391f, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MilkyWayTex:
+        m_Texture: {fileID: 2800000, guid: 0c446a8d2fc1ed24b81ba0d72e972041, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MobileCubemap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MoonTex:
+        m_Texture: {fileID: 2800000, guid: b882ca92ae3f2394b90fb425c3fa3406, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SkyMap:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SkyMapDepth:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SkyMapState:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _StarMap:
+        m_Texture: {fileID: 2800000, guid: 4f7467882fbf426ca1be7da6ac2ddf44, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Altitude: 200
+    - _AutoExposure: 0.5
+    - _AutoShift: 0
+    - _AutoShiftSpeed: 0.25
+    - _Brightness: 1
+    - _BuildMode: 0
+    - _CirrusAltitude: 9000
+    - _CirrusBrightness: 0.7
+    - _CirrusCoverage: 0.32
+    - _CirrusDensity: 0.2
+    - _CirrusFibers: 0.85
+    - _CirrusRotation: 1.2
+    - _CirrusScale: 50
+    - _CirrusSoftness: 0.6
+    - _CirrusSpeed: 2.925
+    - _CirrusToggle: 1
+    - _Cloud2Bottom: 3200
+    - _Cloud2Coverage: 0
+    - _Cloud2Speed: 1.55
+    - _Cloud2Top: 3800
+    - _Cloud2Type: 0.35
+    - _CloudAerialStrength: 1
+    - _CloudAmbientStrength: 1
+    - _CloudBaseSpread: 195
+    - _CloudBillow: 0.5
+    - _CloudBottom: 1300
+    - _CloudBottomRoughness: 0.5
+    - _CloudBottomVariation: 0.06
+    - _CloudCoverage: 0.34
+    - _CloudDensity: 70
+    - _CloudDetailScale: 1.6
+    - _CloudDetailStrength: 0.2
+    - _CloudEdge: 1.4
+    - _CloudFractus: 0
+    - _CloudGroundBounce: 2
+    - _CloudHeightVariation: 0.6
+    - _CloudMapScale: 40
+    - _CloudMaxDistance: 80
+    - _CloudMultiScatter: 0.55
+    - _CloudPhaseBack: 0.3
+    - _CloudPhaseBlend: 0.35
+    - _CloudPhaseForward: 0.8
+    - _CloudShade: 0
+    - _CloudShapeScale: 9
+    - _CloudShapeStrength: 0.5
+    - _CloudSharpness: 18
+    - _CloudSteps: 160
+    - _CloudSunStrength: 0.6
+    - _CloudTop: 4000
+    - _CloudType: 1
+    - _CloudWindDirection: 45
+    - _CloudWindSpeed: 10
+    - _CloudsToggle: 1
+    - _Exposure: 0.54
+    - _FogColorSource: 0
+    - _FogDensity: 10
+    - _FogHeight: 800
+    - _FogSunStrength: 0.5
+    - _FogToggle: 0
+    - _GroundOpacity: 1
+    - _HorizonFade: 0.1
+    - _Hue: 0
+    - _HueMode: 0
+    - _MieAnisotropy: 0.8
+    - _MieStrength: 1
+    - _MilkyWayBrightness: 0.25
+    - _MilkyWayRotation: 20
+    - _MilkyWayTilt: 65
+    - _MobileMode: 0
+    - _MochieMaterialVersion: 20000
+    - _MoonAzimuth: 325.09805
+    - _MoonBrightness: 2
+    - _MoonElevation: -49.446064
+    - _MoonGlow: 1
+    - _MoonLightStrength: 0.006
+    - _MoonPhase: 0.5
+    - _MoonPhaseSource: 0
+    - _MoonSize: 2
+    - _MoonSource: 1
+    - _MoonToggle: 1
+    - _MultiScatterStrength: 1
+    - _NaNLmao: 0
+    - _OzoneStrength: 1
+    - _RayleighStrength: 1
+    - _RenderMode: 1
+    - _Saturation: 1
+    - _SettingsMode: 0
+    - _SimpleCloudCover: 38
+    - _SimpleDay: 253
+    - _SimpleDensity: 1
+    - _SimpleDetail: 1
+    - _SimpleGround: 0
+    - _SimpleHaze: 0.4
+    - _SimpleHighClouds: 0.4
+    - _SimpleHumidity: 35
+    - _SimpleInstability: 0.65
+    - _SimpleLatitude: 45
+    - _SimpleLightPollution: 3
+    - _SimpleLongitude: 0
+    - _SimpleMoonPhase: 0.5
+    - _SimpleNorth: 0
+    - _SimpleQuality: 1
+    - _SimpleReady: 0
+    - _SimpleRealTime: 0
+    - _SimpleSecondLayer: 0
+    - _SimpleTemperature: 15
+    - _SimpleTime: 10.589661
+    - _SimpleUTCOffset: 0
+    - _SimpleVariation: 0
+    - _SimpleWind: 5
+    - _SimpleYear: 2022
+    - _SkyMapPicture: 0
+    - _SkyMapRestart: 0
+    - _SkyMapSize: 2048
+    - _SkyMapTiles: 8
+    - _SkyPlanetEpoch: 8287.958
+    - _StarAzimuth: 0
+    - _StarBrightness: 1
+    - _StarDensity: 0.6
+    - _StarPrecession: 0.31698808
+    - _StarRotation: 148.29297
+    - _StarSpeed: 0
+    - _StarTilt: 45
+    - _StarTwinkle: 0.5
+    - _StarsToggle: 1
+    - _SunAzimuth: 150
+    - _SunDiscSize: 1
+    - _SunDiscStrength: 1
+    - _SunElevation: 46
+    - _SunSource: 1
+    - _SunStrength: 1
+    - _TimeSource: 0
+    - _Tonemapping: 0
+    - _WindTurn: 6
+    m_Colors:
+    - _CloudAmbientColor: {r: 1, g: 1, b: 1, a: 1}
+    - _CloudOffset: {r: 27, g: 6, b: 0, a: 0}
+    - _FogColor: {r: 1, g: 1, b: 1, a: 1}
+    - _GroundColor: {r: 0.21999997, g: 0.23999995, b: 0.24999997, a: 1}
+    - _MoonLightColor: {r: 0.75, g: 0.85, b: 1, a: 1}
+    - _MoonTint: {r: 1, g: 1, b: 1, a: 1}
+    - _NightColor: {r: 0.059999965, g: 0.07499998, b: 0.11499997, a: 1}
+    - _NightGroundColor: {r: 0, g: 0, b: 0, a: 1}
+    - _SkyPlanet0: {r: -0.98629844, g: -0.108910464, b: -0.12391099, a: 0.95845944}
+    - _SkyPlanet1: {r: -0.9149856, g: 0.36054695, b: 0.18112785, a: -3.72494}
+    - _SkyPlanet2: {r: 0.32371405, g: 0.875773, b: 0.3580934, a: -0.2452801}
+    - _SkyPlanet3: {r: 0.99500316, g: 0.09905501, b: 0.012523622, a: -2.7195582}
+    - _SkyPlanet4: {r: 0.7624326, g: -0.5841037, b: -0.27842307, a: 0.27734405}
+    - _SkyPlanet5: {r: 0.6624442, g: 0.6898449, b: 0.29203042, a: 5.733938}
+    - _SkyPlanet6: {r: 0.9941018, g: -0.08906272, b: -0.061881814, a: 7.7820554}
+    - _SkyTint: {r: 1, g: 1, b: 1, a: 1}
+    - _SunDirection: {r: 0.4, g: 0.6, b: 0.7, a: 0}
+    - _SunTint: {r: 1, g: 1, b: 1, a: 1}
+  m_BuildTextureStacks: []

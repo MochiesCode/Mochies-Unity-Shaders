@@ -20,7 +20,8 @@ namespace Mochie.ShaderUpgrader
         static readonly Dictionary<string, string> RenamedShaders = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "Hidden/Mochie/Underwater", "Mochie/Underwater" },
-            { "Hidden/Mochie/Underwater Pro", "Mochie/Underwater Pro" }
+            { "Hidden/Mochie/Underwater Pro", "Mochie/Underwater Pro" },
+            { "Hidden/Mochie/Glass (Two Pass)", "Mochie/Glass (Two Pass)" }
         };
 
         /// <summary>

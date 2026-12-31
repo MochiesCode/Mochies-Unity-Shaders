@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
@@ -8,7 +7,7 @@ namespace Mochie {
 
     public class LEDEditor : ShaderGUI, IPostMaterialUpgradeCallback {
 
-        public static Dictionary<Material, Toggles> foldouts = new Dictionary<Material, Toggles>();
+        public static FoldoutStates foldouts = new FoldoutStates();
         Toggles toggles = new Toggles(new string[] {
             "Shader Variant",
             "Image",
@@ -17,7 +16,7 @@ namespace Mochie {
             "Render Settings"
         }, 2, "LED-Screen-Shader");
 
-        string versionLabel = "v1.6";
+        string versionLabel = "v1.6.1";
 
         // Shader Variant
         MaterialProperty _ShadingModel = null;
@@ -116,7 +115,7 @@ namespace Mochie {
                         else {
                             me.TexturePropertySingleLine(Tips.flipbookLabel, _Flipbook, _Color);
                             if (_Flipbook.textureValue){
-                                MGUI.TextureSO(me, _MainTex);
+                                MGUI.TextureSOScroll(me, _MainTex, _UVScroll);
                                 MGUI.SpaceN2();
                                 me.ShaderProperty(_FPS, Tips.fpsLabel);
                                 MGUI.Space6();
@@ -167,7 +166,8 @@ namespace Mochie {
             if (Foldouts.DoFoldout(foldouts, mat, "Render Settings", Foldouts.Style.Standard)) {
                 MGUI.PropertyGroupParent(()=>{
                     MGUI.PropertyGroup(()=>{
-                        _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
+                        if (!_QueueOffset.hasMixedValue)
+                            _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
                         me.ShaderProperty(_QueueOffset, Tips.queueOffsetLabel);
                         MGUI.SpaceN1();
                         MGUI.DummyProperty(Tips.renderQueueLabel, mat.renderQueue.ToString());
@@ -213,6 +213,8 @@ namespace Mochie {
             SetKeywords(mat);
             SetBlendMode(mat);
         }
+
+        public override void ValidateMaterial(Material mat) => VariantSetup.Queue(mat, OnAfterMaterialUpgraded);
 
         public override void AssignNewShaderToMaterial(Material mat, Shader oldShader, Shader newShader){
             bool fromOtherShader = oldShader == null || !oldShader.name.StartsWith("Mochie/LED Screen");

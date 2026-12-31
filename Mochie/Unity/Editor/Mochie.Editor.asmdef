@@ -2,6 +2,8 @@
     "name": "Mochie.Editor",
     "rootNamespace": "Mochie",
     "references": [
+        "Mochie.Runtime",
+        "UdonSharp.Runtime",
         "VRC.SDKBase.Editor.BuildPipeline"
     ],
     "includePlatforms": [
@@ -13,6 +15,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.vrchat.avatars",
+            "expression": "",
+            "define": "MOCHIE_AVATARS_SDK"
+        }
+    ],
     "noEngineReferences": false
 }

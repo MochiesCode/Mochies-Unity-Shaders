@@ -40,6 +40,11 @@ namespace Mochie {
             editor.ShaderProperty(prop, label, labelIndent);
         }
 
+        public void ShaderProperty(Rect position, MaterialProperty prop, GUIContent label){
+            TabClipboard.Record(prop);
+            editor.ShaderProperty(position, prop, label);
+        }
+
         public Rect TexturePropertySingleLine(GUIContent label, MaterialProperty textureProp){
             TabClipboard.Record(textureProp);
             return editor.TexturePropertySingleLine(label, textureProp);

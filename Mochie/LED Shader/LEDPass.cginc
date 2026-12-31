@@ -185,7 +185,11 @@ fixed4 frag (v2f IN, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         #endif
     #endif
 
-    UNITY_APPLY_FOG(_unity_fogCoord, c);
+    #if defined(UNITY_PASS_FORWARDBASE) && defined(_ALPHAPREMULTIPLY_ON)
+        UNITY_APPLY_FOG_COLOR(_unity_fogCoord, c, unity_FogColor * c.a);
+    #else
+        UNITY_APPLY_FOG(_unity_fogCoord, c);
+    #endif
     #if !defined(_ALPHAPREMULTIPLY_ON)
         UNITY_OPAQUE_ALPHA(c.a);
     #endif

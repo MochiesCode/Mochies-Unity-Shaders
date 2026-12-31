@@ -89,7 +89,13 @@ float4 GetEmission(v2f i, float3 viewDir, float3 normalMap, float roughness){
     float4 emission = 0;
     #if defined(_EMISSION_ON)
         float4 emissMult = float4(pow(_EmissionColor.rgb, 2.2) * _EmissionStrength, 1);
-        #if !defined(META_PASS) && !defined(TWO_PASS_TRANSPARENCY)
+        #if !defined(META_PASS) && !defined(TWO_PASS_TRANSPARENCY) && defined(GLASS_MOBILE)
+            float3 uvViewDir = i.tangentViewDir;
+            if (_TexCoordSpace == 1)
+                uvViewDir = float3(GetWorldCoords(viewDir), dot(viewDir, normalize(i.normal)));
+            float2 parallaxOffset = uvViewDir.xy * (-_EmissionParallaxDepth * 0.1 / max(abs(uvViewDir.z), 1e-5));
+            emission = tex2D(_EmissionMap, TRANSFORM_TEX(i.uv, _EmissionMap) + parallaxOffset) * emissMult;
+        #elif !defined(META_PASS) && !defined(TWO_PASS_TRANSPARENCY)
             float2 offset = normalMap * _Refraction * 0.05;
             float3 uvViewDir = i.tangentViewDir;
             if (_TexCoordSpace == 1)
@@ -139,13 +145,15 @@ float3 GetWorldReflections(float3 reflDir, float3 worldPos, float roughness){
     reflDir = BoxProjection(reflDir, worldPos, unity_SpecCube0_ProbePosition, unity_SpecCube0_BoxMin, unity_SpecCube0_BoxMax);
     float4 envSample0 = UNITY_SAMPLE_TEXCUBE_LOD(unity_SpecCube0, reflDir, roughness * UNITY_SPECCUBE_LOD_STEPS);
     float3 p0 = DecodeHDR(envSample0, unity_SpecCube0_HDR);
-    UNITY_BRANCH
-    if (unity_SpecCube0_BoxMin.w < 0.99999){
-        float3 refDirBlend = BoxProjection(baseReflDir, worldPos, unity_SpecCube1_ProbePosition, unity_SpecCube1_BoxMin, unity_SpecCube1_BoxMax);
-        float4 envSample1 = UNITY_SAMPLE_TEXCUBE_SAMPLER_LOD(unity_SpecCube1, unity_SpecCube0, refDirBlend, roughness * UNITY_SPECCUBE_LOD_STEPS);
-        float3 p1 = DecodeHDR(envSample1, unity_SpecCube1_HDR);
-        p0 = lerp(p1, p0, unity_SpecCube0_BoxMin.w);
-    }
+    #if !defined(GLASS_MOBILE) || defined(UNITY_SPECCUBE_BLENDING)
+        UNITY_BRANCH
+        if (unity_SpecCube0_BoxMin.w < 0.99999){
+            float3 refDirBlend = BoxProjection(baseReflDir, worldPos, unity_SpecCube1_ProbePosition, unity_SpecCube1_BoxMin, unity_SpecCube1_BoxMax);
+            float4 envSample1 = UNITY_SAMPLE_TEXCUBE_SAMPLER_LOD(unity_SpecCube1, unity_SpecCube0, refDirBlend, roughness * UNITY_SPECCUBE_LOD_STEPS);
+            float3 p1 = DecodeHDR(envSample1, unity_SpecCube1_HDR);
+            p0 = lerp(p1, p0, unity_SpecCube0_BoxMin.w);
+        }
+    #endif
     return p0;
 }
 

@@ -26,14 +26,16 @@ PATRON_NAMES = [
     # 1.x names of the Pro shaders and their includes
     "*uber x*", "*particles x*", "*sfx x*", "sfxx*", "usx*", "particlexfeatures*", "particleoutline*", "*tess*",
     # patron-only shaders and the Screen FX Pro textures
-    "*taken*", "*corruption*", "*splat*", "dots.png", "glitch (8x8)*", "rain (8x8)*", "screentear*",
+    "*taken*", "*corruption*", "*splat*", "dots.png*", "glitch (8x8)*", "rain (8x8)*", "screentear*",
     # the Blindness/Blackout and X-Ray packages
-    "*blindness*", "*blackout*", "vision sphere*", "*x-ray*", "*xray*", "*from mesh frame*",
+    "*blindness*", "*blackout*", "vision sphere*", "*x-ray*", "*xray*", "*from mesh frame*", "border.psd*",
     # 2.0 Pro names
-    "* pro.*", "* pro *", "*profeatures*", "*progeom*", "*propasses*", "*pro.cginc*", "*prohooks*", "*prostructs*",
+    "* pro.*", "* pro *", "*profeatures*", "*progeom*", "*propasses*", "*pro.cginc*", "*prohooks*", "*prostructs*", "*promaps*",
     "underwaterparticles*", "*godrays*", "*god rays*", "*meniscus*", "*promigration*", "*fft*",
     "waterdecal*", "water decal*", "waterocean*", "watershore.*", "watershorewaves*", "watershorebaker*", "*shore waves*",
     "*foam trail*", "waterfoamtrail*", "waterparticles*", "waterwireframe*",
+    # Skybox Pro's presets and textures
+    "pro presets*", "mackerel sky*", "aurora.*", "altocumulus*", "planets.*", "sunny morning*",
     # the Swimming System
     "*swimming*", "*water sound*", "dunk head*", "head resurface*",
 ]

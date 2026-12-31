@@ -12,7 +12,7 @@ namespace Mochie {
         public enum BlendingModes {Opaque, Alpha, Premultiplied, Additive, Soft_Additive, Multiply, Multiply_2x}
 
         
-        public static Dictionary<Material, Toggles> foldouts = new Dictionary<Material, Toggles>();
+        public static FoldoutStates foldouts = new FoldoutStates();
 
         Toggles toggles = new Toggles(new string[] {
                 "Shader Variant",
@@ -76,7 +76,7 @@ namespace Mochie {
                 { "Mix Line Opacity", "audio-link" },
         });
 
-        string versionLabel = "v1.24.1";
+        string versionLabel = "v1.24.2";
         
         // Commonly used strings
 
@@ -583,10 +583,11 @@ namespace Mochie {
             if (!foldouts.ContainsKey(mat))
                 foldouts.Add(mat, toggles);
 
-            ApplyMaterialSettings(mat);
-            SetBlendMode(mat);
-            foreach (Material m in me.targets)
+            foreach (Material m in me.targets){
+                ApplyMaterialSettings(m);
+                SetBlendMode(m);
                 SetRenderQueue(m);
+            }
 
             string headerText = "SCREEN FX";
             if (isScreenFXPro) headerText += " PRO";
@@ -628,7 +629,8 @@ namespace Mochie {
                             EditorGUI.BeginChangeCheck();
                             me.ShaderProperty(_BlendMode, Tips.blendingModeLabel);
                             if (EditorGUI.EndChangeCheck())
-                                SetBlendMode(mat);
+                                foreach (Material target in me.targets)
+                                    SetBlendMode(target);
                             if (_BlendMode.floatValue > 0)
                                 me.ShaderProperty(_Opacity, Tips.opacityLabel);
                             if (_BlendMode.floatValue > 1)
@@ -1304,7 +1306,8 @@ namespace Mochie {
                 if (Foldouts.DoFoldout(foldouts, mat, "Render Settings", Foldouts.Style.Standard)) {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
-                            _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
+                            if (!_QueueOffset.hasMixedValue)
+                                _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
                             me.ShaderProperty(_QueueOffset, Tips.queueOffsetLabel);
                             MGUI.SpaceN1();
                             MGUI.DummyProperty(Tips.renderQueueLabel, mat.renderQueue.ToString());
@@ -1316,6 +1319,12 @@ namespace Mochie {
             MGUI.DoFooter(versionLabel, "ScreenFX-Shader");
         }
 
+        public override void OnClosed(Material mat){
+            base.OnClosed(mat);
+            mat.SetShaderPassEnabled("ForwardBase", true);
+            mat.SetShaderPassEnabled("Always", true);
+        }
+
         public void SyncToBuildTarget(Material mat, bool mobile){
             SetPasses(mat, mobile);
         }
@@ -1325,6 +1334,8 @@ namespace Mochie {
             SetBlendMode(mat);
             SetRenderQueue(mat);
         }
+
+        public override void ValidateMaterial(Material mat) => VariantSetup.Queue(mat, OnAfterMaterialUpgraded);
 
         static void SetPasses(Material mat, bool mobile){
             bool isProVersion = MGUI.IsProVersion(mat);

@@ -31,11 +31,14 @@ float4 fragDepth (v2f i) : SV_Target {
 }
 
 #if defined(WATER_SHADOW_PASS)
+float _TransparencyMode;
+
 struct v2fShadow {
     V2F_SHADOW_CASTER;
     UNITY_VERTEX_OUTPUT_STEREO
 };
 
+// Unity draws this pass even with the material's ShadowCaster pass off, so transparent water collapses it here
 v2fShadow vertShadow (appdata v){
     v2fShadow o = (v2fShadow)0;
     UNITY_SETUP_INSTANCE_ID(v);
@@ -44,7 +47,7 @@ v2fShadow vertShadow (appdata v){
     float2 rest;
     v.vertex.xyz = GetDisplacedVertex(GetGerstnerWaves(), v.vertex.xyz, rest);
     TRANSFER_SHADOW_CASTER(o)
-    if (v.marker.w > 1.5)
+    if (v.marker.w > 1.5 || _TransparencyMode != 0)
         o.pos = 0;
     return o;
 }

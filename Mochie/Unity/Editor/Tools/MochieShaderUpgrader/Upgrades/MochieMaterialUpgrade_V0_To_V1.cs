@@ -63,7 +63,7 @@ namespace Mochie.ShaderUpgrader
                 new CopyFloatPropertyValueAction("_UVPriSwizzle", "_UVMainSwizzle"),
                 new CopyFloatPropertyValueAction("_UVSec", "_UVDetailSet"),
                 new CopyFloatPropertyValueAction("_UV1Rotate", "_UVDetailRotation"),
-                new CopyFloatPropertyValueAction("_UV1Scroll", "_UVDetailScroll"),
+                new CopyVectorPropertyValueAction("_UV1Scroll", "_UVDetailScroll"),
                 new CopyFloatPropertyValueAction("_UVSecSwizzle", "_UVDetailSwizzle"),
                 new CopyFloatPropertyValueAction("_UVHeightMask", "_UVHeightMaskSet"),
                 new CopyVectorPropertyValueAction("_UV2Scroll", "_UVHeightMaskScroll"),

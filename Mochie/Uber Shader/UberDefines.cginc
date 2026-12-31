@@ -164,10 +164,6 @@ MOCHIE_DECLARE_TEX2D_SCREENSPACE(_MUSGrab);
 samplerCUBE _MainTexCube0, _MainTexCube1;
 samplerCUBE _ReflCube;
 sampler2D _DitherMaskLOD2D;
-Texture3D _DitherMaskLOD;
-float GetDitherMask(float2 pos, float level){
-    return _DitherMaskLOD.Load(int4((int2)pos & 3, (int)(level * 16), 0)).a;
-}
 
 float4 _RimTex_ST;
 float4 _DetailAlbedoMap_ST;
@@ -208,10 +204,10 @@ int _Hide;
 int _UseShadowsForLREmiss;
 int _IsCubeBlendMask;
 int _MaskingMode;
-int _RenderMode, _BlendMode, _ZWrite, _ATM, _ColorPreservation, _UseAlphaMask;
+int _RenderMode, _BlendMode, _ZWrite, _ATM, _ColorPreservation, _UseAlphaMask, _SoftenEdgeToggle;
 int _CubeMode, _CubeBlendMode, _AutoRotate0, _AutoRotate1;
 int _StaticLightDirToggle, _NonlinearSHToggle, _ClampAdditive, _LightingModel;
-int _ShadowToggle, _ShadowMode, _AttenSmoothing, _AttenSmoothingNormalMap, _ShadowDithering;
+int _ShadowToggle, _ShadowConditions, _ShadowMode, _AttenSmoothing, _AttenSmoothingNormalMap;
 int _ToonRampToggle, _RealtimeShadowToggle, _DirShadowToon, _PointShadowToon, _SpotShadowToon;
 int _MatcapToggle, _MatcapBlending, _MatcapBlending1, _UnlitMatcap;
 int _RimLighting, _RimBlending, _UnlitRim;
@@ -224,7 +220,7 @@ int _DistortMainUV, _DistortDetailUV, _DistortEmissUV, _DistortEmissUV2, _Distor
 int _Subsurface, _PostFiltering;
 int _EnvironmentRim, _ERimBlending, _ERimUseRough;
 int _SRampTintAO, _UseSmoothMap, _PreviewSmooth;
-int _PackedRoughPreview, _DirectAO, _DistortUVs;
+int _PackedRoughPreview, _DirectAO;
 int _DistortionStyle, _IndirectAO, _NoiseOctaves, _UseMetallicMap, _UseSpecMap, _UseOcclusionMap;
 int _MatcapUseRough, _UseMatcap1, _UnlitMatcap1;
 int _DistortMatcap0, _DistortMatcap1, _MatcapUseRough1, _Invert;
@@ -263,11 +259,8 @@ int _LitCubemap;
 float _RefractionBlurStrength;
 float _RefractionBlurSamples, _RefractionBlurDepthAware;
 float _IridescenceStrength;
-float _IridescenceHue;
 float _IridescenceWidth;
 float _IridescenceEdge;
-float _IridescenceCurl;
-float _IridescenceCurlScale;
 int _IridescenceMode;
 
 float _DetailMetallicStrength;
@@ -325,7 +318,7 @@ float2 _Flipbook1Scroll;
 int _Flipbook0ClipEdge;
 int _Flipbook1ClipEdge;
 
-float _Opacity, _Cutoff;
+float _Opacity, _Cutoff, _SoftenEdge, _SoftenEdgeBias;
 float _RefractionDissolveMaskStr;
 float _CubeBlend;
 float _BumpScale, _DetailNormalMapScale, _DetailRoughStrength;
@@ -341,7 +334,6 @@ float _AutoShiftSpeed, _Hue;
 float _Contrast, _HDR, _Noise;
 float _DistortUVStr;
 float _ERimWidth, _ERimStr, _ERimEdge, _ERimRoughness;
-float _Value;
 float _NoiseSpeed, _RampPos;
 float _MatcapRough, _MatcapRough1;
 float _SpecBiasOverride;
@@ -357,7 +349,7 @@ float _AudioLinkOutlineMultiplier;
 float _AudioLinkRemapOutlineMax, _AudioLinkRemapOutlineMin;
 float _MatcapNormal0Str;
 float _MatcapNormal1Str;
-float _ACES;
+uint _Tonemapping;
 float _IridescenceRemapMin, _IridescenceRemapMax;
 
 float3 _VertexRotation;
@@ -425,7 +417,7 @@ float _Alpha, _Blur, _EdgeFade, _RTint;
 float _AudioLinkRimMultiplier;
 float _AudioLinkRimPulseSharp;
 
-int _Specular, _SharpSpecular, _SharpSpecStr, _SpecTermStep, _UVAniso, _RealtimeSpec;
+int _Specular, _SharpSpecular, _SharpSpecStr, _SpecTermStep, _RealtimeSpec;
 int _AnisoSteps, _AnisoLerp, _SpecUseRough, _ManualSpecBright;
 float4 _SpecCol;
 float _AnisoAngleX, _AnisoAngleY, _AnisoLayerX, _AnisoLayerY;
@@ -498,6 +490,7 @@ static float occlusion;
 static float height;
 static float curvature;
 static float cubeMask;
+static float spritesheetAlpha = 0;
 float _NaNLmao;
 #define MAINTEX_KEEPALIVE(output, coord) [branch] if (_NaNLmao != 0) output = MOCHIE_SAMPLE_TEX2D_LOD(_MainTex, coord, 0)
 static float prevRough;

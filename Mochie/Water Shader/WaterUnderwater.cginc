@@ -49,10 +49,10 @@ v2f vertUnderwater (appdata v){
         UNITY_TRANSFER_INSTANCE_ID(v, o);
         UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
         GerstnerWaves waves = GetGerstnerWaves();
-        float waveHeight = GetWaveHeight(waves);
+        float waveHeight = GetWorldWaveHeight(waves);
         float restHeight = GetLocalRestHeight(_WorldSpaceCameraPos, mul(unity_ObjectToWorld, float4(v.surfaceCenter.yzw, 1)).y, waveHeight);
         // Over the highest the waves reach, the waterline marks nothing, so the cube doesn't draw
-        if (_WorldSpaceCameraPos.y > restHeight + waveHeight * (IsWorldSpace() ? 1 : abs(unity_ObjectToWorld._m11)) + GetNearPlaneReach() + 1)
+        if (_WorldSpaceCameraPos.y > restHeight + waveHeight + GetNearPlaneReach() + 1)
             return o;
         o.worldPos = mul(unity_CameraToWorld, float4(v.marker.xyz * float3(1.4, 1, 1), 1)).xyz;
         o.pos = UnityWorldToClipPos(o.worldPos);
@@ -153,7 +153,7 @@ float4 fragUnderwater (v2f i) : SV_Target {
     float restHeight = i.vertexValues.y;
     WaterLight light = GetDrawLight(i);
     GerstnerWaves waves = GetDrawWaves(i);
-    float exitDistance = GetUnderwaterExit(waves, _WorldSpaceCameraPos, dir, restHeight, GetWaveHeight(waves), min(dist, 8 * max(_FogDistance, 0.001)));
+    float exitDistance = GetUnderwaterExit(waves, _WorldSpaceCameraPos, dir, restHeight, GetWorldWaveHeight(waves), min(dist, 8 * max(_FogDistance, 0.001)));
     bool seenInWater = dist < exitDistance;
     float path = min(dist, exitDistance);
     float seenDepth = seenInWater ? max(restHeight - seenPos.y, 0) : 0;
@@ -212,7 +212,7 @@ float4 fragDepthOfField (v2f i) : SV_Target {
     float3 dir = seenRay / rayLength;
     float exitDistance = dir.y > 0 ? max(i.rest.x - _WorldSpaceCameraPos.y, 0) / dir.y : 1e30;
     float path = min(seenEyeDepth * rayLength, exitDistance);
-    float focus = 1 - smoothstep(_Radius, _Radius - _Fade, path);
+    float focus = 1 - smoothstep(_Radius, _Radius - max(_Fade, 0.001), path);
     float shows = dot(GetUnderwaterTransmittance(path, 0, GetDrawAbsorption(i).rgb), 1.0 / 3);
     [branch]
     if (BlurQuadAny(focus > 0 && shows > 0.002)){
@@ -235,6 +235,9 @@ float4 fragUnderwaterAdd (v2f i) : SV_Target {
 
     UNITY_SETUP_INSTANCE_ID(i);
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+    #if defined(NETWORK_TIME_INTERPOLATED)
+        SetNetworkTime(i.networkTime);
+    #endif
 
     float2 screenUV = i.uvGrab.xy / i.uvGrab.w;
     float seenEyeDepth = LinearEyeDepth(MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_CameraDepthTexture, GetDepthTextureUV(screenUV)).r);
@@ -251,7 +254,7 @@ float4 fragUnderwaterAdd (v2f i) : SV_Target {
     [branch]
     if (span.y <= span.x)
         return 0;
-    float waveHeight = GetWaveHeight(waves);
+    float waveHeight = GetWorldWaveHeight(waves);
     bool search = true;
     if (IsLocalLight())
         search = span.y > (dir.y > 1e-4 ? max((restHeight - waveHeight - _WorldSpaceCameraPos.y) / dir.y, 0) : 1e30);

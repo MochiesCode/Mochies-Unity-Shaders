@@ -65,7 +65,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 
     float3 normalDir = normalize(i.normal);
     float3 vNormalDir = normalDir;
-    float3 normalMap = 0;
+    float3 normalMap = float3(0,0,1);
     #if defined(_NORMALMAP_ON)
         normalMap = UnpackScaleNormal(SampleTexture(_NormalMap, TRANSFORM_TEX(i.uv, _NormalMap)), _NormalStrength);
     #endif
@@ -105,6 +105,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         normalDir = normalize(normalMap.x * i.tangent + normalMap.y * binormal + normalMap.z * i.normal);
     #endif
     normalDir = lerp(-normalDir, normalDir, isFrontFace);
+    float3 lightmapNormal = normalMap;
     normalMap = lerp(-normalMap, normalMap, isFrontFace);
     
     float3 viewDir = normalize(_WorldSpaceCameraPos.xyz - i.worldPos);
@@ -150,7 +151,11 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     float3 specularTint = lerp(unity_ColorSpaceDielectricSpec.rgb, 1, metallic);
     float NdotV = abs(dot(normalDir, viewDir));
     #if defined(_FILAMENT_ON)
-        float2 dfg = tex2DLUT(_DFG, sampler_DFG, _DFG_TexelSize, float2(NdotV, roughness)).xy;
+        #if defined(SHADER_API_MOBILE)
+            float2 dfg = DFGApprox(NdotV, roughness);
+        #else
+            float2 dfg = tex2DLUT(_DFG, sampler_DFG, _DFG_TexelSize, float2(NdotV, roughness)).xy;
+        #endif
         float3 energyCompensation = 1.0 + specularTint * (1.0 / dfg.y - 1.0);
         float3 reflAdjust = lerp(dfg.xxx, dfg.yyy, specularTint) * energyCompensation;
     #else
@@ -178,7 +183,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         #if SSR_ENABLED
             [branch]
             if (((_VRSSR == 0 && IsNotVR()) || _VRSSR == 1) && _SSRStrength > 0){
-                float4 ssrCol = GetSSR(i.worldPos, reflDir, normalDir, roughness, 1, 0, i.pos.xy, _SSRSteps, _SSREdgeFade);
+                float4 ssrCol = GetSSR(i.worldPos, reflDir, normalDir, roughness, i.pos.xy, _SSRSteps, _SSREdgeFade);
                 ssrAlpha = ssrCol.a * saturate(_SSRStrength);
                 reflCol = lerp(reflCol, ssrCol.rgb * reflAdjust, ssrAlpha);
             }
@@ -194,7 +199,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
             AreaLightFragInput ai;
             ai.pos = i.worldPos;
             ai.normal = normalDir;
-            ai.view = -viewDir;
+            ai.view = viewDir;
             ai.roughness = roughBRDF * _AreaLitRoughnessMult;
             ai.occlusion = float4(occlusion, 1);
             ai.screenPos = i.pos.xy;
@@ -217,7 +222,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         float3 tangentViewDir = normalize(i.tangentViewDir);
         i.lightmapUV.xy += normalMap.xy * _LightmapDistortion * 0.05;
         i.lightmapUV.zw += normalMap.xy * _LightmapDistortion * 0.05;
-        GetIndirectLighting(indirectCol, lmSpec, i.lightmapUV, normalDir, normalMap, i.worldPos, viewDir, tangentViewDir, roughness, specularTint, i.normal, atten);
+        GetIndirectLighting(indirectCol, lmSpec, i.lightmapUV, normalDir, lightmapNormal, i.worldPos, viewDir, tangentViewDir, roughness, specularTint, i.normal, atten);
         lmSpec *= reflAdjust * UNITY_PI * _BakeryLMSpecStrength;
         #if !(IS_OPAQUE)
             indirectCol = GetSaturation(indirectCol, _IndirectSaturation);
@@ -314,6 +319,10 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     #elif IS_OPAQUE
         float4 finalCol = float4(col, 0);
         UNITY_APPLY_FOG(i.fogCoord, finalCol);
+    #elif defined(GLASS_MOBILE) && defined(UNITY_PASS_FORWARDBASE)
+        float3 fogFactor = 1;
+        UNITY_APPLY_FOG_COLOR(i.fogCoord, fogFactor, float4(0,0,0,0));
+        float4 finalCol = float4(col * fogFactor + (1 - fogFactor) * unity_FogColor.rgb * (1 - _GrabpassTint.rgb), 0);
     #else
         float4 finalCol = float4(col, 0);
         UNITY_APPLY_FOG_COLOR(i.fogCoord, finalCol, float4(0,0,0,0));

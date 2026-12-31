@@ -56,8 +56,7 @@ void TransferEmissionUVs(appdata v, inout v2g o){
     float2 emissUV = lerp3(v.uv, v.uv1, v.uv2, _EmissUVSet);
     float2 emiss2UV = lerp3(v.uv, v.uv1, v.uv2, _EmissUVSet2);
     o.uv.zw = Rotate2DCentered(TRANSFORM_TEX(emissUV, _EmissionMap), GetTime().y * _EmissRotSpeed) + (GetTime().y * _EmissScroll);
-    o.uv4 = Rotate2DCentered((emiss2UV + _EmissionMap2_ST.zw) * _EmissionMap2_ST.xy, GetTime().y * _EmissRotSpeed2)
-          + frac(GetTime().y * _EmissScroll2 * 0.1) * _EmissionMap2_ST.xy;
+    o.uv4 = Rotate2DCentered(TRANSFORM_TEX(emiss2UV, _EmissionMap2), GetTime().y * _EmissRotSpeed2) + (GetTime().y * _EmissScroll2);
 }
 #endif
 
@@ -258,7 +257,8 @@ float4 frag (g2f i, bool frontFace : SV_IsFrontFace) : SV_Target {
     #endif
 
     #if defined(_ALPHATEST_ON)
-        ApplyCutout(i, albedo);
+        if (!UsesUnlitSpritesheetAlpha())
+            ApplyCutout(i, albedo);
     #endif
 
     #if defined(_EMISSION_ON)
@@ -333,7 +333,7 @@ float4 frag (g2f i, bool frontFace : SV_IsFrontFace) : SV_Target {
         if (_EnableSpritesheet1 == 1 && _UnlitSpritesheet1 == 1)
             ApplySpritesheet1(i, diffuse, lightOnly);
         #if defined(_ALPHATEST_ON)
-            if (_UseSpritesheetAlpha == 1 && ((_EnableSpritesheet == 1 && _UnlitSpritesheet == 1) || (_EnableSpritesheet1 == 1 && _UnlitSpritesheet1 == 1)))
+            if (UsesUnlitSpritesheetAlpha())
                 ApplyCutout(i, diffuse);
         #endif
     #endif
@@ -352,7 +352,11 @@ float4 frag (g2f i, bool frontFace : SV_IsFrontFace) : SV_Target {
         ApplyFiltering(i, m, diffuse.rgb, lightOnly);
     #endif
 
-    MOCHIE_APPLY_FOG(i.fogCoord, diffuse);
+    #if FORWARD_PASS && defined(_ALPHAPREMULTIPLY_ON)
+        MOCHIE_APPLY_FOG_COLOR(i.fogCoord, diffuse, unity_FogColor * saturate(diffuse.a));
+    #else
+        MOCHIE_APPLY_FOG(i.fogCoord, diffuse);
+    #endif
 
     #if defined(_PBR_PREVIEW_ON)
         ApplyMetallicPreview(diffuse.rgb);
@@ -564,7 +568,7 @@ float4 frag(g2f i) : SV_Target {
     #if defined(_ALPHATEST_ON)
         if (_UseAlphaMask == 1){
             float2 alphaMaskUV = TRANSFORM_TEX(i.rawUV, _AlphaMask);
-            float4 alphaMask = MOCHIE_SAMPLE_TEX2D_SAMPLER(_AlphaMask, sampler_MainTex, alphaMaskUV);
+            float4 alphaMask = MOCHIE_SAMPLE_TEX2D_SAMPLER(_AlphaMask, sampler_MainTex, alphaMaskUV) * _Color.a * lerp(1, i.color.a, _VertexColor);
             albedo.a = ChannelCheck(alphaMask, _AlphaMaskChannel);
         }
         else {
@@ -592,15 +596,15 @@ float4 frag(g2f i) : SV_Target {
         [branch]
         if (_ApplyOutlineEmiss == 1){
             float emissStrength = GetEmissionStrength(m, al);
-            float3 emiss = diffuse.rgb + _EmissionColor.rgb * emissStrength;
+            float3 emiss = clamp(diffuse.rgb + _EmissionColor.rgb * emissStrength, 0, _EmissionColor.rgb);
             [branch]
             if (_ApplyAlbedoTint == 1){
                 float4 emissMap, emissMap2;
                 SampleEmission(i, false, emissMap, emissMap2);
                 emiss = diffuse.rgb;
                 ApplyEmission(emissMap, emissMap2, emiss, emissStrength * m.emissMask, false);
+                emiss = max(0, emiss);
             }
-            emiss = clamp(emiss, 0, _EmissionColor.rgb);
             col.rgb = lerp(diffuse.rgb, emiss, GetLightReactivity(l, shadowCol));
         }
     #endif
@@ -771,10 +775,12 @@ float4 frag(g2f i) : SV_Target {
         #endif
 
         if (_BlendMode == 1){
+            if (_SoftenEdgeToggle == 1)
+                albedo.a = SoftenEdge(albedo.a, i.pos.xy, _SoftenEdge, _SoftenEdgeBias);
             clip(albedo.a - _Cutoff);
         }
         else if (_BlendMode > 1){
-            clip(GetDitherMask(i.pos.xy, albedo.a * 0.9375) - 0.01);
+            DitherClip(albedo.a, i.pos.xy);
         }
 
     #endif

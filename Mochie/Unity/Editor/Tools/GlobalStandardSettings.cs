@@ -12,6 +12,7 @@ namespace Mochie {
         private static readonly int DebugFlagID = Shader.PropertyToID("_DebugFlags");
 
         enum HueMode {HSV, Oklab}
+        enum Tonemapping {None, ACES, AgX, Neutral, GT7}
         enum ToggleOffOn {Off, On}
         enum BakeryMode {None, SH, RNM, MonoSH}
         enum SpecularityShadingModel {Unity_Standard, Google_Filament}
@@ -24,6 +25,7 @@ namespace Mochie {
         enum LightVolumeSpecularityMode {Off, Combined, PerLight}
         bool applyToScene = true;
         bool inactive = true;
+        Scene listedScene;
 
         Shader standardShader;
         Shader standardMobileShader;
@@ -74,7 +76,7 @@ namespace Mochie {
         float filteringSat = 1f;
         float filteringBright = 1f;
         float filteringCont = 1f;
-        float filteringACES = 0f;
+        Tonemapping filteringTonemapping = Tonemapping.None;
 
         bool applyFilteringToggle = false;
         bool applyHueMode = false;
@@ -82,7 +84,7 @@ namespace Mochie {
         bool applyFilteringSat = false;
         bool applyFilteringBright = false;
         bool applyFilteringCont = false;
-        bool applyFilteringACES = false;
+        bool applyFilteringTonemapping = false;
         
         // Specularity Settings
         SpecularityShadingModel shadingModel = SpecularityShadingModel.Unity_Standard;
@@ -187,6 +189,10 @@ namespace Mochie {
             RefreshMaterials();
         }
 
+        void OnHierarchyChange(){
+            Repaint();
+        }
+
         bool DrawToggleProperty(bool toggleState, System.Action drawControl) {
             EditorGUILayout.BeginHorizontal();
             bool newToggleState = EditorGUILayout.Toggle(toggleState, GUILayout.Width(15));
@@ -236,6 +242,9 @@ namespace Mochie {
 
         void OnGUI(){
             float buttonWidth = MGUI.GetInspectorWidth()-6f;
+
+            if (applyToScene && listedScene != SceneManager.GetActiveScene())
+                RefreshMaterials();
             
             EditorGUI.BeginChangeCheck();
             applyToScene = EditorGUILayout.Toggle("Scene Materials Only", applyToScene);
@@ -297,7 +306,7 @@ namespace Mochie {
             });
 
             MGUI.Space8();
-            EditorGUILayout.LabelField(new GUIContent("Vertex Manipulation Settings", "Only applied to Standard materials, Mobile doesn't have vertex manipulation."), EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(new GUIContent("Vertex Manipulation Settings", "These settings don't apply to Standard Mobile materials."), EditorStyles.boldLabel);
             MGUI.PropertyGroup(()=>{
                 applyVertexManipulation = DrawToggleProperty(applyVertexManipulation, () => {
                     vertexManipulation = (ToggleOffOn)EditorGUILayout.EnumPopup("Enable", vertexManipulation);
@@ -381,8 +390,8 @@ namespace Mochie {
                 applyFilteringCont = DrawToggleProperty(applyFilteringCont, () => {
                     filteringCont = EditorGUILayout.FloatField("Contrast", filteringCont);
                 });
-                applyFilteringACES = DrawToggleProperty(applyFilteringACES, () => {
-                    filteringACES = EditorGUILayout.FloatField("ACES", filteringACES);
+                applyFilteringTonemapping = DrawToggleProperty(applyFilteringTonemapping, () => {
+                    filteringTonemapping = (Tonemapping)EditorGUILayout.EnumPopup("Tonemapping", filteringTonemapping);
                 });
             });
 
@@ -585,8 +594,8 @@ namespace Mochie {
                     m.SetFloat("_BrightnessPost", filteringBright);
                 if (applyFilteringCont)
                     m.SetFloat("_ContrastPost", filteringCont);
-                if (applyFilteringACES)
-                    m.SetFloat("_ACES", filteringACES);
+                if (applyFilteringTonemapping)
+                    m.SetInt("_Tonemapping", (int)filteringTonemapping);
 
                 // Bakery Settings
                 if (applyDirMode){
@@ -633,6 +642,7 @@ namespace Mochie {
                     if (applyAreaLitToggle){
                         m.SetInt("_AreaLitToggle", (int)areaLitToggle);
                         MGUI.SetKeyword(m, "_AREALIT_ON", (int)areaLitToggle == 1);
+                        MGUI.SetKeyword(m, "_OPAQUELIGHTS_OFF", (int)areaLitToggle == 1 && m.GetInt("_OpaqueLights") == 0);
                     }
                     if (applyAreaLitStrength)
                         m.SetFloat("_AreaLitStrength", areaLitStrength);
@@ -758,6 +768,7 @@ namespace Mochie {
             List<Material> materials = new List<Material>();
             materials.AddRange(standardMaterials);
             materials.AddRange(standardMobileMaterials);
+            materials = materials.Where(m => m != null).Distinct().ToList();
             if (materials.Count > 0)
                 Undo.RecordObjects(materials.ToArray(), "Apply Debug View");
             foreach (Material m in materials){
@@ -769,6 +780,7 @@ namespace Mochie {
             List<Material> materials = new List<Material>();
             materials.AddRange(standardMaterials);
             materials.AddRange(standardMobileMaterials);
+            materials = materials.Where(m => m != null).Distinct().ToList();
             if (materials.Count > 0)
                 Undo.RecordObjects(materials.ToArray(), "Restore Default Textures");
             string texFolder = "Packages/com.mochie.shaders/Unity/Textures/";
@@ -779,6 +791,7 @@ namespace Mochie {
             foreach (Material m in materials){
                 m.SetTexture("_DefaultSampler", defaultTex);
                 m.SetTexture("_DefaultDetailSampler", defaultDetailTex);
+                StandardEditor.SetMirrorWrap(m);
                 m.SetTexture("_DFG", dfgTex);
                 m.SetTexture("_RainSheet", null);
                 m.SetTexture("_DropletMask", null);
@@ -789,8 +802,10 @@ namespace Mochie {
 
         void RefreshMaterials(){
             ClearLists();
-            PopulateSceneMaterials();
-            PopulateProjectMaterials();
+            if (applyToScene)
+                PopulateSceneMaterials();
+            else
+                PopulateProjectMaterials();
             FilterMaterials();
         }
 
@@ -804,7 +819,8 @@ namespace Mochie {
         }
 
         void PopulateSceneMaterials(){
-            sceneMaterials = SceneManager.GetActiveScene().GetRootGameObjects()
+            listedScene = SceneManager.GetActiveScene();
+            sceneMaterials = listedScene.GetRootGameObjects()
                 .SelectMany(g => g.GetComponentsInChildren<Renderer>(inactive)).ToList()
                 .SelectMany(r => r.sharedMaterials).ToList();
         }

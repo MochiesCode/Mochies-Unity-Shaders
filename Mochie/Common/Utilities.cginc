@@ -137,22 +137,6 @@ float4 Pow5 (float4 x){
 }
 #endif
 
-// By d4rkpl4y3r
-bool IsOutsideClipPlanes(float3 pos, float boundingRadius){
-    // bool insideClipPlanes = true;
-    uint outsideClipPlanes = 0u;
-    [unroll]
-    for (int i = 0; i < 6; i++)
-    {
-        float4 plane = unity_CameraWorldClipPlanes[i];
-        // insideClipPlanes = insideClipPlanes && dot(plane.xyz, pos + plane.xyz * (plane.w + boundingRadius)) > 0;
-        // we can skip the comparison by just or-ing the results as the sign bit is what we want
-        outsideClipPlanes |= asuint(dot(plane.xyz, pos + plane.xyz * (plane.w + boundingRadius)));
-    }
-    // return !insideClipPlanes;
-    return outsideClipPlanes & 0x80000000u;
-}
-
 // ---------------------------
 // Remapping/Interpolation
 // ---------------------------
@@ -202,15 +186,6 @@ float3 linearstep(float3 j, float3 k, float3 x) {
 float4 linearstep(float4 j, float4 k, float4 x) {
     x = clamp((x - j) / (abs(k - j) > 0.0001 ? k - j : 0.0001), 0.0, 1.0); 
     return x;
-}
-
-float cubicstep(float x){
-    float curve = linearstep(-1,1,1-pow(UNITY_PI * x / 2.0, 0.5));
-    return pow(curve, 5);
-}
-
-float expstep(float x, float k, float n){
-    return exp( -k*pow(x,n) );
 }
 
 float smoothlerp(float x, float y, float z){
@@ -281,10 +256,6 @@ float3 RemapPositive(float3 x){
 
 float4 RemapPositive(float4 x){
     return (x + 1) * 0.5;
-}
-
-float RoundTo(float x, float y){
-    return ceil(x*y)/y;
 }
 
 float3 GetObjPos(){
@@ -487,24 +458,6 @@ void GetWorldNormals(float4 localPos, out float3 worldNormal, out float3 worldPo
 
 #endif
 
-float3 GetForwardVector(){
-    #if UNITY_SINGLE_PASS_STEREO || defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_STEREO_MULTIVIEW_ENABLED)
-        float3 p1 = mul(unity_StereoCameraToWorld[0], float4(0, 0, 1, 1));
-        float3 p2 = mul(unity_StereoCameraToWorld[0], float4(0, 0, 0, 1));
-    #else
-        float3 p1 = mul(unity_CameraToWorld, float4(0, 0, 1, 1));
-        float3 p2 = mul(unity_CameraToWorld, float4(0, 0, 0, 1));
-    #endif
-    return normalize(p2 - p1);
-}
-
-float2 GetPolarCoords(float2 uv, float2 center, float radialScale, float lengthScale) {
-    float2 delta = uv - center;
-    float radius = length(delta) * 2 * radialScale;
-    float angle = atan2(delta.x, delta.y) * 1.0/6.28 * lengthScale;
-    return float2(radius, angle);
-}
-
 float2x2 GetRotationMatrix(float axis){
     float c, s, ang;
     ang = (axis+90) * (UNITY_PI/180.0);
@@ -552,16 +505,6 @@ void Rotate3D3(inout float3 coords0, inout float3 coords1, inout float3 coords2,
     }
 }
 
-float3 RotateToLight(float3 coords, float3 lightDir){
-    float3 L = normalize(lightDir);
-    L.y = max(L.y, 0.001);
-    L = normalize(L);
-    float3 A = float3(-L.z, 0.0, L.x);
-    float3 crossAV = cross(A, coords);
-    float dotAV = dot(A, coords);
-    return coords * L.y + crossAV + A * (dotAV / (1.0 + L.y));
-}
-
 float3 GetNoiseRGB(float2 p, float3 str) {
     float3 rgb = 0;
     float3 p3 = frac(float3(p.xyx) * (float3(443.8975, 397.2973, 491.1871)+frac(GetTime().y)));
@@ -581,15 +524,11 @@ float3 GetNoiseRGB(float2 p) {
 }
 
 float GetNoise(float2 p){
-    float n = frac(sin(p.x*100+p.y*6574)*5647);
-    n = linearstep(-1, 1, n);
-    return n;
+    return frac(sin(p.x*100+p.y*6574)*5647);
 }
 
 float GetNoise(float2 p, float str){
-    float n = frac(sin(p.x*100+p.y*6574)*5647);
-    n = linearstep(-1, 1, n)*str;
-    return n;
+    return GetNoise(p)*str;
 }
 
 float GetNoiseScreenFX(float2 p, float str){
@@ -598,7 +537,7 @@ float GetNoiseScreenFX(float2 p, float str){
 }
 
 float GetScanNoise(float2 p, float str, float thickness, float speed){
-    float2 n = frac(p.yx * float2(443.8975*thickness*smoothstep(-100, 1, GetNoise(p)), 397.2973) + frac(GetTime().y*speed));
+    float2 n = frac(p.yx * float2(443.8975*thickness*smoothstep(-100, 1, 0.5 + 0.5*GetNoise(p)), 397.2973) + frac(GetTime().y*speed));
     float noise = (n + n) * 0.5;
     noise = (noise-0.5)*2*str;
     return noise;
@@ -633,22 +572,20 @@ float GetRimValue(float3 viewDir, float3 normal, float rimWidth, float rimEdge){
     return rim;
 }
 
-float Dither8x8Bayer(int x, int y){
-    const float dither[ 64 ] = {
-        1, 49, 13, 61,  4, 52, 16, 64,
-        33, 17, 45, 29, 36, 20, 48, 32,
-        9, 57,  5, 53, 12, 60,  8, 56,
-        41, 25, 37, 21, 44, 28, 40, 24,
-        3, 51, 15, 63,  2, 50, 14, 62,
-        35, 19, 47, 31, 34, 18, 46, 30,
-        11, 59,  7, 55, 10, 58,  6, 54,
-        43, 27, 39, 23, 42, 26, 38, 22
-    };
-    return dither[y * 8 + x] / 64;
+// 8x8 Bayer threshold, centered in its 1/64 step so alpha 0 and 1 stay whole
+float Bayer8x8(float2 pos){
+    uint2 p = uint2(pos) & 7;
+    uint2 b = ((p & 1) << 4) | ((p & 2) << 1) | ((p & 4) >> 2);
+    return (((b.x * 3) ^ (b.y * 2)) + 0.5) / 64.0;
 }
 
-float Dither(float2 pos, float alpha) {
-    return alpha - Dither8x8Bayer(fmod(pos.x, 8), fmod(pos.y, 8));
+void DitherClip(float alpha, float2 pos){
+    clip(alpha - Bayer8x8(pos));
+}
+
+// Dithers the pixels next to the cutoff, bias pushes it out past the edge
+float SoftenEdge(float alpha, float2 pos, float strength, float bias){
+    return saturate(alpha - (Bayer8x8(pos) - bias) * (1 - alpha) * strength);
 }
 
 // Interleaved gradient noise (Jimenez 2014)

@@ -7,7 +7,8 @@
 #define SAMPLE_TEXTURE2D(textureName, samplerName, coord2) textureName.Sample(samplerName, coord2)
 #endif
 
-#if defined(BAKERY_RNM)
+// The lightmap's sampler only works where the lightmap is read
+#if defined(BAKERY_RNM) || !defined(LIGHTMAP_ON)
     SamplerState sampler_linear_clamp;
     #define GLASS_LIGHTMAP_SAMPLER sampler_linear_clamp
 #else
@@ -224,7 +225,8 @@ void GetIndirectLighting(out float3 indirectCol, out float3 lmSpec, float4 light
                 #endif
             #endif
 
-            float bakeryLMSpecRough = max(0.004, roughness * roughness);
+            float bakeryLMSpecRough = saturate(roughness + _BakeryLMSpecRoughness);
+            bakeryLMSpecRough = max(0.004, bakeryLMSpecRough * bakeryLMSpecRough);
             #if defined(BAKERY_MONOSH)
                 BakeryMonoSH(indirectCol, lmSpec, lightmapDir, normal, viewDir, bakeryLMSpecRough);
             #elif defined(BAKERY_RNM)

@@ -1,6 +1,8 @@
 #ifndef COLOR_INCLUDED
 #define COLOR_INCLUDED
 
+#include "Tonemapping.cginc"
+
 #ifdef UNITY_COLORSPACE_GAMMA
     #define mochie_ColorSpaceDouble float3(2.0, 2.0, 2.0)
 #else
@@ -102,7 +104,8 @@ float3 HueShiftOklab(float3 color, float shift, float monoTint){
     oklab.y = cos(hue) * chroma;
     oklab.z = sin(hue) * chroma;
     
-    return oklab_to_linear_srgb(oklab);
+    // Some shifted colors are more saturated than a screen can show
+    return max(0, oklab_to_linear_srgb(oklab));
 }
 
 float3 HueShift(float3 col, float hue, float monoTint){
@@ -166,28 +169,6 @@ float3 WhitePointAdjust(float3 XYZ, float3 from, float3 to){
 
     float3 outp=mul(convBrad,XYZ);
     return outp;
-}
-
-// Approximated ACES
-// Based on https://64.github.io/tonemapping/#aces
-float3 ACES(float3 v){
-    v *= 0.6f;
-    float a = 2.51f;
-    float b = 0.03f;
-    float c = 2.43f;
-    float d = 0.59f;
-    float e = 0.14f;
-    return (v*(a*v+b))/(v*(c*v+d)+e);
-}
-
-float3 ACES_Clamped(float3 v){
-    v *= 0.6f;
-    float a = 2.51f;
-    float b = 0.03f;
-    float c = 2.43f;
-    float d = 0.59f;
-    float e = 0.14f;
-    return saturate((v*(a*v+b))/(v*(c*v+d)+e));
 }
 
 // ---------------------------
@@ -326,7 +307,7 @@ float3 BlendColors(float3 col0, float3 col1, int blendType, float interpolator){
         case 1: col0 = col0 - (col1*interpolator); break;
         case 2: col0 = col0 * lerp(1, col1, interpolator); break;
         case 3: col0 = col0 * lerp(1, col1*mochie_ColorSpaceDouble, interpolator); break;
-        case 4: col0 = BlendOverlay(col0, col1 * interpolator); break;
+        case 4: col0 = lerp(col0, BlendOverlay(col0, col1 * max(1, interpolator)), saturate(interpolator)); break;
         case 5: col0 = BlendScreen(col0, col1 * interpolator); break;
         case 6: col0 = lerp(col0, col1, interpolator); break;
         default: break;
@@ -354,7 +335,7 @@ float3 BlendColorsAlpha(float3 col0, float3 col1, int blendType, float interpola
         case 1: col0 = lerp(col0, col1, interpolator*alpha); break;
         case 2: col0 = col0 * lerp(1, col1, interpolator); break;
         case 3: col0 = col0 * lerp(1, col1*mochie_ColorSpaceDouble, interpolator); break;
-        case 4: col0 = BlendOverlay(col0, col1 * interpolator); break;
+        case 4: col0 = lerp(col0, BlendOverlay(col0, col1 * max(1, interpolator)), saturate(interpolator)); break;
         case 5: col0 = BlendScreen(col0, col1 * interpolator); break;
         case 6: col0 = lerp(col0, col1, interpolator); break;
         default: break;
@@ -396,7 +377,7 @@ float BlendScalars(float scalar0, float scalar1, int blendType, float interpolat
         case 1: scalar0 = scalar0 - (scalar1*interpolator); break;
         case 2: scalar0 = scalar0 * lerp(1, scalar1, interpolator); break;
         case 3: scalar0 = scalar0 * lerp(1, scalar1 * mochie_ColorSpaceDouble.x, interpolator); break;
-        case 4: scalar0 = BlendOverlay(scalar0, scalar1 * interpolator); break;
+        case 4: scalar0 = lerp(scalar0, BlendOverlay(scalar0, scalar1 * max(1, interpolator)), saturate(interpolator)); break;
         case 5: scalar0 = BlendScreen(scalar0, scalar1 * interpolator); break;
         case 6: scalar0 = lerp(scalar0, scalar1, interpolator); break;
         default: break;
@@ -410,7 +391,7 @@ float BlendScalarsAlpha(float scalar0, float scalar1, int blendType, float inter
         case 1: scalar0 = lerp(scalar0, scalar1, interpolator*alpha); break;
         case 2: scalar0 = scalar0 * lerp(1, scalar1, interpolator); break;
         case 3: scalar0 = scalar0 * lerp(1, scalar1 * mochie_ColorSpaceDouble.x, interpolator); break;
-        case 4: scalar0 = BlendOverlay(scalar0, scalar1 * interpolator); break;
+        case 4: scalar0 = lerp(scalar0, BlendOverlay(scalar0, scalar1 * max(1, interpolator)), saturate(interpolator)); break;
         case 5: scalar0 = BlendScreen(scalar0, scalar1 * interpolator); break;
         case 6: scalar0 = lerp(scalar0, scalar1, interpolator); break;
         default: break;

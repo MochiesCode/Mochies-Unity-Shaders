@@ -279,6 +279,7 @@ Material:
     - _BakeryLMSpecStrength: 1
     - _BakeryMode: 0
     - _BaseColorDistortionStrength: 0.1
+    - _BaseColorFlowToggle: 1
     - _BaseColorOffset: 0
     - _BaseColorStochasticToggle: 0
     - _BentRefraction: 1
@@ -352,6 +353,7 @@ Material:
     - _FoamDistortionStrength: 0.1
     - _FoamEdgeStrength: 1.5
     - _FoamEdgeStrength2: 1
+    - _FoamFlowToggle: 1
     - _FoamMapUVSet: 0
     - _FoamMode: 0
     - _FoamNoiseTexCrestStrength: 0.5
@@ -366,6 +368,8 @@ Material:
     - _FoamSparkles: 1
     - _FoamStochasticToggle: 0
     - _FoamStrength: 1
+    - _FoamSwayStrength: 1
+    - _FoamSwayThreshold: 1
     - _FoamTex2Core: 1
     - _FoamTexCore: 1
     - _FoamThreshold: 0
@@ -417,6 +421,7 @@ Material:
     - _LightsClearFog: 1
     - _MaterialResetCheck: 1
     - _Metallic: 0
+    - _MetallicFlowToggle: 1
     - _MirrorNormalOffsetSwizzle: 1
     - _MochieMaterialVersion: 20000
     - _NaNLmao: 0
@@ -424,6 +429,7 @@ Material:
     - _Normal0StochasticToggle: 0
     - _Normal1StochasticToggle: 0
     - _Normal1Toggle: 1
+    - _NormalFlowToggle: 1
     - _NormalMapFlipbookSpeed: 8
     - _NormalMapFlipbookStrength: 0.2
     - _NormalMapMode: 0
@@ -451,6 +457,7 @@ Material:
     - _Rotation0: 0
     - _Rotation1: 0
     - _Roughness: 1
+    - _RoughnessFlowToggle: 1
     - _SSR: 0
     - _SSRHeight: 0.1
     - _SSRSteps: 32

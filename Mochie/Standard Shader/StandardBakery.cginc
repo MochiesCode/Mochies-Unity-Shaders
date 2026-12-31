@@ -137,6 +137,7 @@ void BakerySHLightmapAndSpecular(inout half3 lightMap, float2 lightmapUV, inout 
     #else
         lightMap = L0 + normalWS.x * L1x + normalWS.y * L1y + normalWS.z * L1z;
     #endif
+    lightMap = max(0, lightMap);
 
     #if defined(BAKERY_LMSPEC)
         float3 dominantDir = float3(dot(nL1x, GRAYSCALE), dot(nL1y, GRAYSCALE), dot(nL1z, GRAYSCALE));

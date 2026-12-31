@@ -2,7 +2,7 @@
 
 Shader "Mochie/Screen FX" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20003
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20100
 
         //Global Settings
         [Enum(Hide in Mirror,0, Mirror Only,1)]_MirrorRenderMode("", Int) = 0
@@ -42,7 +42,6 @@ Shader "Mochie/Screen FX" {
         _SaturationR("", Float) = 1
         _SaturationG("", Float) = 1
         _SaturationB("", Float) = 1
-        _Value("", Float) = 0
         _Brightness("", Float) = 1
         _HDR("", Float) = 0
         _Contrast("", Float) = 1
@@ -153,12 +152,6 @@ Shader "Mochie/Screen FX" {
         _AudioLinkNoiseStrength("", Range(0,1)) = 0
         _AudioLinkNoiseMin("", Float) = 0
         _AudioLinkNoiseMax("", Float) = 1
-
-        // Extras
-        [ToggleUI]_DeepFry("", Int ) = 0
-        _Flavor("", Range(0,1)) = 0
-        _Heat("", Range(0,1)) = 0
-        _Sizzle("", Range(0,1)) = 0
 
         [HideInInspector]_MaterialResetCheck("Reset", Int) = 0
     }

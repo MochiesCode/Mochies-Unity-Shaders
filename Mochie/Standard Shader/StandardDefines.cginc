@@ -1,6 +1,56 @@
 #ifndef STANDARD_DEFINES_INCLUDED
 #define STANDARD_DEFINES_INCLUDED
 
+// OpenGL ES allows 16 textures per stage, variants that would use more drop features in this order
+#if defined(STANDARD_MOBILE) && defined(SHADER_API_GLES3) && defined(BASE_PASS)
+    #if defined(_WORKFLOW_PACKED_ON)
+        #define MOBILE_MAP_SAMPLERS 1
+    #else
+        #define MOBILE_MAP_SAMPLERS 3
+    #endif
+    #if !defined(LIGHTMAP_ON)
+        #define MOBILE_LIGHTMAP_SAMPLERS 0
+    #elif defined(BAKERY_SH) || defined(BAKERY_RNM)
+        #define MOBILE_LIGHTMAP_SAMPLERS (4 + defined(SHADOWS_SHADOWMASK))
+    #elif defined(DIRLIGHTMAP_COMBINED) || defined(BAKERY_MONOSH)
+        #define MOBILE_LIGHTMAP_SAMPLERS (2 + defined(SHADOWS_SHADOWMASK))
+    #else
+        #define MOBILE_LIGHTMAP_SAMPLERS (1 + defined(SHADOWS_SHADOWMASK))
+    #endif
+    #define MOBILE_DETAIL_SAMPLERS (defined(_DETAIL_MAINTEX_ON) + defined(_DETAIL_NORMAL_ON) + (defined(_DETAIL_MAINTEX_ON) || defined(_DETAIL_NORMAL_ON)) * (2 - defined(MOBILE_NO_DETAIL_MASK)))
+    #define MOBILE_LV_SAMPLERS (defined(_LIGHTVOLUMES_ON) * (4 - defined(VRCLV_DISABLE_CLUSTERING) - defined(VRCLV_DISABLE_SHADOWS) - defined(VRCLV_DISABLE_LIGHT_LUTS)))
+    #define MOBILE_SAMPLERS (2 + MOBILE_MAP_SAMPLERS + defined(_NORMALMAP_ON) + defined(_EMISSION_ON) + MOBILE_DETAIL_SAMPLERS + defined(_REFLECTIONS_ON) * (1 + defined(UNITY_SPECCUBE_BLENDING)) + MOBILE_LV_SAMPLERS + MOBILE_LIGHTMAP_SAMPLERS + defined(SHADOWS_SCREEN) + 6 * defined(_AREALIT_ON) + 8 * defined(LTCGI))
+
+    #if defined(_LIGHTVOLUMES_ON) && MOBILE_SAMPLERS > 16
+        #define VRCLV_DISABLE_CLUSTERING
+    #endif
+    #if defined(_LIGHTVOLUMES_ON) && MOBILE_SAMPLERS > 16
+        #define VRCLV_DISABLE_SHADOWS
+    #endif
+    #if (defined(_DETAIL_MAINTEX_ON) || defined(_DETAIL_NORMAL_ON)) && MOBILE_SAMPLERS > 16
+        #define MOBILE_NO_DETAIL_MASK
+    #endif
+    #if defined(_REFLECTIONS_ON) && defined(UNITY_SPECCUBE_BLENDING) && MOBILE_SAMPLERS > 16
+        #undef UNITY_SPECCUBE_BLENDING
+    #endif
+    #if defined(_LIGHTVOLUMES_ON) && MOBILE_SAMPLERS > 16
+        #define VRCLV_DISABLE_LIGHT_LUTS
+        #define VRCLV_DISABLE_POINT_COOKIES
+        #define VRCLV_DISABLE_SPOT_COOKIES
+        #define VRCLV_DISABLE_AREA_COOKIES
+    #endif
+    #if (defined(_DETAIL_MAINTEX_ON) || defined(_DETAIL_NORMAL_ON)) && MOBILE_SAMPLERS > 16
+        #undef _DETAIL_MAINTEX_ON
+        #undef _DETAIL_NORMAL_ON
+    #endif
+    #if defined(_AREALIT_ON) && MOBILE_SAMPLERS > 16
+        #undef _AREALIT_ON
+    #endif
+    #if defined(LTCGI) && MOBILE_SAMPLERS > 16
+        #undef LTCGI
+    #endif
+#endif
+
 #include "UnityCG.cginc"
 #include "UnityPBSLighting.cginc"
 #include "AutoLight.cginc"
@@ -26,8 +76,8 @@
 #endif
 #include "../Common/Parallax.cginc"
 
-#define IS_OPAQUE !defined(_ALPHATEST_ON) && !defined(_ALPHABLEND_ON) && !defined(_ALPHAPREMULTIPLY_ON)
-#define IS_TRANSPARENT defined(_ALPHATEST_ON) || defined(_ALPHABLEND_ON) || defined(_ALPHAPREMULTIPLY_ON)
+#define IS_OPAQUE !defined(_ALPHATEST_ON) && !defined(_ALPHADITHER_ON) && !defined(_ALPHABLEND_ON) && !defined(_ALPHAPREMULTIPLY_ON)
+#define IS_TRANSPARENT defined(_ALPHATEST_ON) || defined(_ALPHADITHER_ON) || defined(_ALPHABLEND_ON) || defined(_ALPHAPREMULTIPLY_ON)
 #define DETAIL_MASK_NEEDED defined(_DETAIL_MAINTEX_ON) || defined(_DETAIL_NORMAL_ON) || defined(_DETAIL_METALLIC_ON) || defined(_DETAIL_ROUGHNESS_ON) || defined(_DETAIL_OCCLUSION_ON) || defined(_WORKFLOW_DETAIL_PACKED_ON)
 #define RAIN_ENABLED defined(_RAIN_DROPLETS_ON) || defined(_RAIN_RIPPLES_ON) || defined(_RAIN_AUTO_ON)
 #define NEEDS_LIGHTMAP_UV defined(LIGHTMAP_ON) || defined(DYNAMICLIGHTMAP_ON) || defined(LTCGI) || defined(_AREALIT_ON)
@@ -37,6 +87,7 @@
 #define SPECULAR_HIGHLIGHTS_ENABLED (!defined(STANDARD_MOBILE) || defined(_SPECULAR_HIGHLIGHTS_ON))
 #define NORMALMAP_ENABLED (!defined(STANDARD_MOBILE) || defined(_NORMALMAP_ON))
 #define AUDIOLINK_ENABLED (!defined(STANDARD_MOBILE) || defined(_AUDIOLINK_ON))
+#define AUDIOLINK_VERTEX (defined(_AUDIOLINK_ON) && defined(SHADER_API_MOBILE) && defined(BASE_PASS))
 #define VERTEX_MANIPULATION_ENABLED (!defined(STANDARD_MOBILE) && (!defined(SHADER_API_MOBILE) || defined(_VERTEX_MANIPULATION_ON)))
 #define AREALIT_ENABLED defined(_AREALIT_ON)
 #define LTCGI_ENABLED defined(LTCGI)
@@ -61,9 +112,13 @@ int _SmoothnessToggle;
 int _TriplanarCoordSpace;
 int _ApplyHeightOffset;
 float _Cutoff;
+int _SoftenEdgeToggle;
+float _SoftenEdge;
+float _SoftenEdgeBias;
 float _MipMapScale;
 float _AlphaMaskOpacity;
 float _ThisValueIsZero;
+float4 _MirrorWrap;
 
 // Base Texture Set
 MOCHIE_DECLARE_TEX2D_NOSAMPLER(_MainTex);
@@ -157,9 +212,6 @@ half _DetailNormalStrength;
 int _DetailMetallicChannel;
 int _DetailRoughnessChannel;
 int _DetailOcclusionChannel;
-int _DetailMetallicMultiplier;
-int _DetailRoughnessMultiplier;
-int _DetailOcclusionMultiplier;
 int _DetailMainTexBlend;
 int _DetailMetallicBlend;
 int _DetailRoughnessBlend;
@@ -212,7 +264,6 @@ float4 _VertexMask_ST;
 float2 _UVVertexMaskScroll;
 float _UVVertexMaskRotation;
 int _UVVertexMaskSet;
-int _UVVertexMaskSwizzle;
 int _VertexMaskChannel;
 
 // Specularity
@@ -289,7 +340,7 @@ half _Saturation;
 half _Hue;
 half _Contrast;
 half _Brightness;
-half _ACES;
+uint _Tonemapping;
 half _SaturationDet;
 half _HueDet;
 half _ContrastDet;
@@ -350,7 +401,6 @@ float _PuddleOcclusionStrength;
 float _PuddleHeightStrength;
 float _PuddleThresholdMin;
 float _PuddleThresholdMax;
-float _PuddleTintDepth;
 float _RippleHorizonAdjustment;
 
 #if defined(_WETNESS_ON) && !defined(SHADER_API_MOBILE)
@@ -371,6 +421,7 @@ int _VertexBaseColor;
 int _BAKERY_SHNONLINEAR;
 int _FlipBackfaceNormals;
 half _BakeryLMSpecStrength;
+half _BakeryLMSpecRoughness;
 
 // Debug Toggles
 int _MaterialDebugMode;
@@ -414,6 +465,7 @@ static float3 worldVertexPos;
 static float3 localVertexPos;
 static float3 worldVertexNormal;
 static float3 localVertexNormal;
+static float localNormalSign = 1;
 
 #if defined(_STOCHASTIC_ON)
     static StochasticSharpData primaryStochastic;
@@ -447,24 +499,28 @@ struct v2f {
         V2F_SHADOW_CASTER_NOPOS
     #endif
     PARALLAX_DEPTH_POSITION float4 pos : SV_POSITION;
-    float3 normal : NORMAL;
-    float4 tangent : TANGENT;
-    float4 color : COLOR;
-    float4 uv0 : TEXCOORD0;
-    float4 uv1 : TEXCOORD1;
-    float4 uv2 : TEXCOORD2;
-    float4 uv3 : TEXCOORD3;
-    float4 uv4 : TEXCOORD4;
-    float4 uv5 : TEXCOORD5;
-    float4 lightmapUV : TEXCOORD6;
-    float3 worldPos : TEXCOORD7;
-    float3 localPos : TEXCOORD8;
-    float3 localNorm : TEXCOORD9;
+    // Without centroid, MSAA shades edge-on surfaces outside their triangles and they sparkle
+    centroid float3 normal : NORMAL;
+    centroid float4 tangent : TANGENT;
+    centroid float4 color : COLOR;
+    centroid float4 uv0 : TEXCOORD0;
+    centroid float4 uv1 : TEXCOORD1;
+    centroid float4 uv2 : TEXCOORD2;
+    centroid float4 uv3 : TEXCOORD3;
+    centroid float4 uv4 : TEXCOORD4;
+    centroid float4 uv5 : TEXCOORD5;
+    centroid float4 lightmapUV : TEXCOORD6;
+    centroid float3 worldPos : TEXCOORD7;
+    centroid float3 localPos : TEXCOORD8;
+    centroid float3 localNorm : TEXCOORD9;
     #if defined(_MATERIAL_DEBUG_ON)
         float3 wind : TEXCOORD12;
     #endif
     #if defined(_EMISSION_ON)
-        float2 emissionUV : TEXCOORD13;
+        centroid float2 emissionUV : TEXCOORD13;
+    #endif
+    #if AUDIOLINK_VERTEX
+        float audioLinkEmission : TEXCOORD10;
     #endif
     #if defined(META_PASS)
         #if defined(EDITOR_VISUALIZATION)

@@ -55,11 +55,10 @@ namespace Mochie {
         const string WetnessMap = "_WetnessMap";
 
         const string FFTKeyword = "_FFT_ON";
-        static readonly string[] FFTMaps = { "_FFTDisplacementMap", "_FFTSlopeMap" };
 
         static bool LeavesOutWetness(Material mat) => MGUI.IsMobileBuildTarget() && mat.HasProperty(WetnessMap) && mat.GetTexture(WetnessMap) != null;
 
-        static bool LeavesOutFFT(Material mat) => MGUI.IsMobileBuildTarget() && FFTMaps.Any(map => mat.HasProperty(map) && mat.GetTexture(map) != null);
+        static bool LeavesOutFFT(Material mat) => MGUI.IsMobileBuildTarget() && MochieShaderStripRules.WaterFFTTextures.Any(map => mat.HasProperty(map) && mat.GetTexture(map) != null);
 
         /// <summary>
         /// Whether any Mochie material under the given roots has a wetness map or FFT waves in a mobile build.
@@ -169,7 +168,7 @@ namespace Mochie {
                                 target.DisableKeyword(WetnessKeyword);
                             }
                             if (leaveOutFFTHere) {
-                                foreach (string map in FFTMaps) {
+                                foreach (string map in MochieShaderStripRules.WaterFFTTextures) {
                                     if (target.HasProperty(map))
                                         target.SetTexture(map, null);
                                 }

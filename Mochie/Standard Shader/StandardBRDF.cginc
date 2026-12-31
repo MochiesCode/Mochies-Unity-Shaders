@@ -105,8 +105,12 @@ half3 GetSpecularOcclusion(LightingData ld){
 }
 
 half3 GetFilamentEnergyConservation(float NdotV, half perceptualRoughness, half3 f0, out half2 dfg){
-    float2 dfguv = float2(NdotV, perceptualRoughness);
-    dfg = MOCHIE_SAMPLE_TEX2D(_DFG, dfguv).xy;
+    #if defined(SHADER_API_MOBILE)
+        dfg = DFGApprox(NdotV, perceptualRoughness);
+    #else
+        float2 dfguv = float2(NdotV, perceptualRoughness);
+        dfg = MOCHIE_SAMPLE_TEX2D(_DFG, dfguv).xy;
+    #endif
     return 1.0 + f0 * (1.0 / dfg.y - 1.0);
 }
 
@@ -136,11 +140,15 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
     float NdotH = saturate(dot(id.normal, halfVector));
     float LdotH = saturate(dot(ld.lightDir, halfVector));
     float3 reflDir = reflect(-ld.viewDir, id.normal);
-    half horizon = min(1 + dot(reflDir, id.normal), 1);
+    half horizon = saturate(1 + dot(reflDir, id.vNormal));
     half3 diffuseTerm = 1;
     half3 energyCompensation = 1;
     #if REFLECTIONS_ENABLED
-        bool reflections = _ReflectionsToggle == 1 || _MirrorReflectionsToggle == 1;
+        #if defined(SHADER_API_MOBILE)
+            bool reflections = _ReflectionsToggle == 1;
+        #else
+            bool reflections = _ReflectionsToggle == 1 || _MirrorReflectionsToggle == 1;
+        #endif
     #endif
     ld.specularOcclusion = GetSpecularOcclusion(ld);
 
@@ -176,11 +184,15 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
         [branch]
         if (reflections){
             half3 environmentReflections = 0;
-            [branch]
-            if (_MirrorReflectionsToggle == 1)
-                environmentReflections = GetMirrorReflections(i, id) * _MirrorReflectionStrength;
-            else
+            #if defined(SHADER_API_MOBILE)
                 environmentReflections = GetEnvironmentReflections(reflDir, i.worldPos, id.roughness) * _ReflectionStrength;
+            #else
+                [branch]
+                if (_MirrorReflectionsToggle == 1)
+                    environmentReflections = GetMirrorReflections(i, id) * _MirrorReflectionStrength;
+                else
+                    environmentReflections = GetEnvironmentReflections(reflDir, i.worldPos, id.roughness) * _ReflectionStrength;
+            #endif
             ld.reflectionCol += environmentReflections * ld.reflAdjust * ld.specularOcclusion * id.occlusion;
         }
     #endif
@@ -194,15 +206,12 @@ void CalculateBRDF(v2f i, InputData id, inout LightingData ld){
         float4 ssr = 0;
         [branch]
         if (((_VRSSR == 0 && IsNotVR()) || _VRSSR == 1) && _SSRStrength > 0){
-        #if defined(_WORKFLOW_SPECULAR_ON)
-            ssr = GetSSR(i.worldPos, reflDir, id.normal, id.roughness, id.specular.rgb, max(max(id.specular.r, id.specular.g), id.specular.b), i.pos.xy, _SSRSteps, _SSREdgeFade);
-        #else
-            ssr = GetSSR(i.worldPos, reflDir, id.normal, id.roughness, id.baseColor, id.metallic, i.pos.xy, _SSRSteps, _SSREdgeFade);
-        #endif
+            ssr = GetSSR(i.worldPos, reflDir, id.normal, id.roughness, i.pos.xy, _SSRSteps, _SSREdgeFade);
             if (_SSREdgeFade == 0)
                 ssr.a = ssr.a > 0 ? 1 : 0;
+            ssr.a *= saturate(_SSRStrength);
             ssr.rgb *= ld.reflAdjust * ld.specularOcclusion * id.occlusion;
-            ld.reflectionCol = lerp(ld.reflectionCol, ssr.rgb, ssr.a * saturate(_SSRStrength));
+            ld.reflectionCol = lerp(ld.reflectionCol, ssr.rgb, ssr.a);
         }
     #endif
 

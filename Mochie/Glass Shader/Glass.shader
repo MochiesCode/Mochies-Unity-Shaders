@@ -1,6 +1,6 @@
 Shader "Mochie/Glass" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20003
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20100
         [Enum(Unity Standard,0, Google Filament,1)]_ShadingModel("Shading Model", Int) = 0
 
         _GrabpassTint("Grabpass Tint", Color) = (1,1,1,1)
@@ -74,6 +74,7 @@ Shader "Mochie/Glass" {
         _StochasticSharpness("Stochastic Sharpness", Range(0,1)) = 0
         [Enum(UnityEngine.Rendering.CullMode)]_Culling("Culling", Int) = 2
         [Enum(Grabpass,0, Premultiplied,1, Opaque,2)]_BlendMode("Blending Mode", Int) = 0
+        [ToggleUI]_TwoPass("Two Pass", Int) = 0
         [Enum(Unity,0, VRChat,1, AudioLink,2)]_TimeSource("Time Source", Int) = 0
         [Enum(UV,0, World,1)]_TexCoordSpace("Texture Coordinate Space", Int) = 0
         [Enum(XY,0, XZ,1, YZ,2)]_TexCoordSpaceSwizzle("Swizzle", Int) = 0
@@ -88,6 +89,7 @@ Shader "Mochie/Glass" {
         [Enum(Final Color,0, Specularity,1)]_LightmappedSpecularity("Apply to", Int) = 0
         [ToggleUI]_BAKERY_LMSPEC("Lightmap Specular", Float) = 0
         _BakeryLMSpecStrength("Lightmap Specular Strength", Float) = 1
+        _BakeryLMSpecRoughness("Lightmap Specular Roughness", Range(-1,1)) = 0
         _IndirectStrength("Indirect Strength", Float) = 1
         _IndirectSaturation("Indirect Saturation", Float) = 1
         [ToggleUI]_BicubicSampling("Bicubic Sampling", Int) = 1

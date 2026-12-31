@@ -10,6 +10,7 @@ Shader "Hidden/Mochie/Wetness Map" {
         [HideInInspector]_WaterWorldToObject0("Water World To Object 0", Vector) = (1, 0, 0, 0)
         [HideInInspector]_WaterWorldToObject2("Water World To Object 2", Vector) = (0, 0, 1, 0)
         [HideInInspector]_WaterHeightScale("Water Height Scale", Float) = 1
+        [HideInInspector]_WaterHeightOffset("Water Height Offset", Float) = 0
 
         [HideInInspector]_VertOffsetToggle("Waves", Int) = 1
         [HideInInspector]_WaveToggle0("Wave 1 Enable", Int) = 1

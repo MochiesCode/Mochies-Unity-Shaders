@@ -107,9 +107,25 @@ namespace Mochie {
             return toggles; 
         }
 
-        public static void CollapseFoldouts(Material mat, Dictionary<Material, Toggles> foldouts, int startIndex){
+        public static void CollapseFoldouts(Material mat, FoldoutStates foldouts, int startIndex){
             for (int i = startIndex; i <= foldouts[mat].GetToggles().Length-1; i++)
                 foldouts[mat].SetState(i, false);
         }
+    }
+
+    // Each material's tabs, by its id so the materials can still be unloaded
+    public class FoldoutStates {
+
+        readonly Dictionary<int, Toggles> states = new Dictionary<int, Toggles>();
+
+        public Toggles this[Material mat] => states[mat.GetInstanceID()];
+
+        public bool ContainsKey(Material mat) => states.ContainsKey(mat.GetInstanceID());
+
+        public bool TryGetValue(Material mat, out Toggles toggles) => states.TryGetValue(mat.GetInstanceID(), out toggles);
+
+        public void Add(Material mat, Toggles toggles) => states.Add(mat.GetInstanceID(), toggles);
+
+        public void Remove(Material mat) => states.Remove(mat.GetInstanceID());
     }
 }

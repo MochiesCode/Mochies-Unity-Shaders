@@ -15,7 +15,7 @@ namespace Mochie.ShaderUpgrader
         public AnimationClip Clip { get; private set; }
 
         /// <summary>
-        /// Shaders the running step belongs to
+        /// Shaders the running step is safe for, any other shader with its properties blocks it
         /// </summary>
         public IReadOnlyCollection<string> ShaderFamily { get; internal set; }
 
@@ -70,7 +70,7 @@ namespace Mochie.ShaderUpgrader
 
                 if(!checkedAmbiguity)
                 {
-                    if(MochieAnimationClipUpgrader.IsDeclaredElsewhere(sourceProperty, targetProperty, ShaderFamily, out string otherShader))
+                    if(MochieAnimationClipUpgrader.IsDeclaredElsewhere(sourceProperty, targetProperty, ShaderFamily, out string otherShader, component == ""))
                     {
                         if(!DryRun)
                             Debug.LogWarning($"[MochieShaderUpgrader] Didn't copy <b>{sourceProperty}</b> to <b>{targetProperty}</b> in animation clip <b>{Clip.name}</b>: shader <b>{otherShader}</b> also has both properties, so the clip may be animating it. Update the clip by hand if it's for a Mochie shader.", Clip);
@@ -105,10 +105,23 @@ namespace Mochie.ShaderUpgrader
         public int TransformCurves(string property, Func<float, float> valueMap, Func<string, bool> componentFilter = null)
         {
             int changed = 0;
+            bool checkedAmbiguity = false;
+
             foreach(var binding in _bindings.ToArray())
             {
                 if(!TryGetComponent(binding, property, out string component) || componentFilter != null && !componentFilter(component))
                     continue;
+
+                if(!checkedAmbiguity)
+                {
+                    if(MochieAnimationClipUpgrader.IsDeclaredElsewhere(property, property, ShaderFamily, out string otherShader, component == ""))
+                    {
+                        if(!DryRun)
+                            Debug.LogWarning($"[MochieShaderUpgrader] Didn't convert <b>{property}</b> in animation clip <b>{Clip.name}</b>: shader <b>{otherShader}</b> also has it, so the clip may be animating that one. Update the clip by hand if it's for a Mochie shader.", Clip);
+                        return 0;
+                    }
+                    checkedAmbiguity = true;
+                }
 
                 if(!CanModifyInPlace)
                 {

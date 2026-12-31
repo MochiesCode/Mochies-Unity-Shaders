@@ -507,34 +507,6 @@ float4 cubic(float v)
     return float4(x, y, z, w);
 }
 
-float4 tex2Dbicubic(Texture2D tex, SamplerState ss, float2 coord, float4 texSize)
-{
-    coord = coord * texSize.xy - 0.5;
-    float fx = frac(coord.x);
-    float fy = frac(coord.y);
-    coord.x -= fx;
-    coord.y -= fy;
-
-    float4 xcubic = cubic(fx);
-    float4 ycubic = cubic(fy);
-
-    float4 c = float4(coord.x - 0.5, coord.x + 1.5, coord.y - 0.5, coord.y + 1.5);
-    float4 s = float4(xcubic.x + xcubic.y, xcubic.z + xcubic.w, ycubic.x + ycubic.y, ycubic.z + ycubic.w);
-    float4 offset = c + float4(xcubic.y, xcubic.w, ycubic.y, ycubic.w) / s;
-
-    float4 sample0 = MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, ss, float2(offset.x, offset.z) * texSize.zw);
-    float4 sample1 = MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, ss, float2(offset.y, offset.z) * texSize.zw);
-    float4 sample2 = MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, ss, float2(offset.x, offset.w) * texSize.zw);
-    float4 sample3 = MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, ss, float2(offset.y, offset.w) * texSize.zw);
-
-    float sx = s.x / (s.x + s.y);
-    float sy = s.z / (s.z + s.w);
-
-    return lerp(
-        lerp(sample3, sample2, sx),
-        lerp(sample1, sample0, sx), sy);
-}
-
 float4 tex2DLUT(Texture2D tex, SamplerState ss, float4 texelSize, float2 uv){
     #if defined(SHADER_API_GLES3)
         return MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(tex, ss, uv, 0);
@@ -548,6 +520,17 @@ float4 tex2DLUT(Texture2D tex, SamplerState ss, float4 texelSize, float2 uv){
         float4 row1 = lerp(tex.Load(int3(p0.x, p1.y, 0)), tex.Load(int3(p1.x, p1.y, 0)), f.x);
         return lerp(row0, row1, f.y);
     #endif
+}
+
+half2 DFGApprox(float NdotV, float perceptualRoughness){
+    // Karis 2014, "Physically Based Shading on Mobile"
+    float rx = 1 - perceptualRoughness;
+    float a004 = min(rx * rx, exp2(-9.28 * NdotV)) * rx + (0.0425 - 0.0275 * perceptualRoughness);
+    float x = 1.04 * a004 + (0.022 * perceptualRoughness - 0.04);
+    // Fit of the DFG LUT's y
+    float3 q = float3(-0.6908, 1.5277, -1.0002) + NdotV * (float3(2.5326, -8.537, 5.0019) + NdotV * float3(-1.4272, 5.6778, -3.7979));
+    float y = 1 + perceptualRoughness * (q.x + perceptualRoughness * (q.y + perceptualRoughness * q.z));
+    return saturate(half2(x, y));
 }
 
 float4 tex2Dflipbook(Texture2DArray flipbook, SamplerState ss, float2 uv, float speed){

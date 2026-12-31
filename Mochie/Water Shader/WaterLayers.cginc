@@ -95,9 +95,18 @@ float4 SampleStochastic(Texture2D tex, float2 uv, StochasticTiles t){
          + MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(tex, sampler_NormalMap0, uv + t.offsetC, t.dx, t.dy) * t.weights.z;
 }
 
+// VR reads the detail normals over 2 pixels, since the head's small movements make sharper ones flicker
+#if defined(USING_STEREO_MATRICES) && !defined(WATER_MOBILE)
+    #define NORMAL_FOOTPRINT 2
+#endif
+
 // Three copies mixed have flatter bumps than one, most of all in the middle of each triangle, so the mixed slopes are scaled
 // back to one copy's spread (Heitz and Neyret 2018)
 float3 SampleStochasticNormal(Texture2D tex, float2 uv, float strength, StochasticTiles t){
+    #if defined(NORMAL_FOOTPRINT)
+        t.dx *= NORMAL_FOOTPRINT;
+        t.dy *= NORMAL_FOOTPRINT;
+    #endif
     float2 slope = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(tex, sampler_NormalMap0, uv + t.offsetA, t.dx, t.dy), 1).xy * t.weights.x
                  + UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(tex, sampler_NormalMap0, uv + t.offsetB, t.dx, t.dy), 1).xy * t.weights.y
                  + UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(tex, sampler_NormalMap0, uv + t.offsetC, t.dx, t.dy), 1).xy * t.weights.z;
@@ -120,8 +129,13 @@ float3 SampleNormalTile(Texture2D tex, float2 uv, float strength, bool stochasti
     [branch]
     if (stochastic)
         normal = SampleStochasticNormal(tex, uv, strength, t);
-    else
-        normal = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, sampler_NormalMap0, uv), strength);
+    else {
+        #if defined(NORMAL_FOOTPRINT)
+            normal = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(tex, sampler_NormalMap0, uv, ddx(uv) * NORMAL_FOOTPRINT, ddy(uv) * NORMAL_FOOTPRINT), strength);
+        #else
+            normal = UnpackScaleNormal(MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, sampler_NormalMap0, uv), strength);
+        #endif
+    }
     return normal;
 }
 
@@ -162,8 +176,15 @@ float3 SampleDetailNormal(Texture2D tex, float2 uv, float strength, bool flowing
 
 #if defined(_NORMALMAP_FLIPBOOK_ON)
     float3 SampleNormalFlipbook(float2 uv, FlipbookFrames f){
-        float4 a = _NormalMapFlipbook.Sample(sampler_NormalMapFlipbook, float3(uv, f.frame0));
-        float4 b = _NormalMapFlipbook.Sample(sampler_NormalMapFlipbook, float3(uv, f.frame1));
+        #if defined(NORMAL_FOOTPRINT)
+            float2 dx = ddx(uv) * NORMAL_FOOTPRINT;
+            float2 dy = ddy(uv) * NORMAL_FOOTPRINT;
+            float4 a = _NormalMapFlipbook.SampleGrad(sampler_NormalMapFlipbook, float3(uv, f.frame0), dx, dy);
+            float4 b = _NormalMapFlipbook.SampleGrad(sampler_NormalMapFlipbook, float3(uv, f.frame1), dx, dy);
+        #else
+            float4 a = _NormalMapFlipbook.Sample(sampler_NormalMapFlipbook, float3(uv, f.frame0));
+            float4 b = _NormalMapFlipbook.Sample(sampler_NormalMapFlipbook, float3(uv, f.frame1));
+        #endif
         return UnpackScaleNormal(lerp(a, b, f.blend), _NormalMapFlipbookStrength);
     }
 
@@ -410,7 +431,7 @@ bool IsAudioLinkOn(){
 }
 
 float GetAudioLinkBand(int band){
-    float level = 0;
+    float level = 1;
     if (AudioLinkIsAvailable())
         level = AudioLinkData(ALPASS_AUDIOLINK + uint2(0, band)).r;
     return level;
@@ -457,7 +478,7 @@ float GetEdgeFade(float thickness){
 // Diffuse light on the foam: the probes or volumes along its bumped normal, plus a realtime sun
 // local is the lightmap's or volume's light along the normal, and how much of it replaces the probes' (w)
 float3 GetFoamLight(WaterLight light, float3 normal, float sunVisibility, float skyVisibility, float4 local){
-    float3 diffuse = lerp(max(ShadeSH9(float4(normal, 1)), 0) * skyVisibility, max(local.rgb, 0), local.w);
+    float3 diffuse = lerp(max(ShadeSH9(float4(normal, 1)), 0) * skyVisibility, max(local.rgb, 0), saturate(local.w)) * max(local.w, 1);
     if (HasRealtimeSun())
         diffuse += light.sun * (saturate(dot(normal, light.dir)) * sunVisibility);
     return diffuse;

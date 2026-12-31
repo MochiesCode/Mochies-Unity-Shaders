@@ -128,6 +128,7 @@ BlurDepth InitBlurDepthFocus(float3 centerPos, float centerDepth, float3 cameraP
     b.centerRay = (centerPos - cameraPos) / max(centerDepth, 1e-4);
     b.focusOffset = focusPos - cameraPos;
     b.range = range;
+    fade = fade == 0 ? 0.001 : fade;
     b.fade = fade;
     b.maxDistance = maxDistance;
     b.invCenterBlur = 1.0 / max(1 - smoothstep(range, range - fade, min(distance(centerPos, focusPos), maxDistance)), 1e-4);

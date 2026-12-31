@@ -3,7 +3,7 @@
 
 #if defined(_CAUSTICS_ON) && !defined(WATER_DEPTH_PASS)
 
-float _CausticsOpacity, _CausticsDisp, _CausticsSway;
+float _CausticsOpacity, _CausticsIndirect, _CausticsDisp, _CausticsSway;
 float4 _CausticsColor;
 MOCHIE_DECLARE_TEX2DARRAY_NOSAMPLER(_NormalMapCaustics0);
 MOCHIE_DECLARE_TEX2DARRAY_NOSAMPLER(_NormalMapCaustics1);
@@ -145,19 +145,21 @@ float3 GetWaveFocus(GerstnerWaves waves, float3 position, float restHeight, floa
 
 // How the caustics change the sunlit floor at position, which faces normal. 1 leaves it as it is
 float3 GetFloorCaustics(float3 position, float3 normal, float restHeight, WaterLight light, GerstnerWaves waves, SurfaceUVFrame frame, float footprint, float3 tint){
-    float3 lightDir = light.dir;
+    // Indirect caustics come from straight above when the sun is under the horizon
+    float3 lightDir = light.dir.y > 0.01 ? light.dir : float3(0, 1, 0);
     float flatDepth = restHeight - position.y;
     float3 result = 1;
     [branch]
-    if (lightDir.y > 0.01 && flatDepth > 0 && _CausticsOpacity > 0){
+    if (flatDepth > 0 && _CausticsOpacity > 0){
         float3 waterLightDir = GetWaterLightDir(lightDir);
-        float lit = saturate(dot(normal, waterLightDir) * 4) * saturate(lightDir.y * 50 - 0.5);
-        lit *= GetSunlightVisibility(flatDepth / max(waterLightDir.y, 0.01));
+        float reached = saturate(dot(normal, waterLightDir) * 4) * GetSunlightVisibility(flatDepth / max(waterLightDir.y, 0.01));
+        float lit = reached * saturate(light.dir.y * 50 - 0.5);
         [branch]
         if (lit > 0)
             lit *= GetSunVisibility(position, lightDir, normal);
+        float amount = lerp(lit * light.sunShare, reached, _CausticsIndirect);
         [branch]
-        if (lit > 0){
+        if (amount > 0){
             float dispersion = _CausticsDisp * 0.2;
             float2 flatEntry, entry;
             float depth;
@@ -168,7 +170,7 @@ float3 GetFloorCaustics(float3 position, float3 normal, float restHeight, WaterL
             float3 maps = GetNormalMapCaustics(uv, frame.uvScale, depth * GetFocusStrength(lightDir), footprint, colors);
             // Strength past 1 only brightens the caustics, so the floor between them never loses more than the sunlight
             float3 change = maps * focus - 1;
-            result = 1 + (max(change, 0) * _CausticsOpacity + min(change, 0) * min(_CausticsOpacity, 1)) * lit * _CausticsColor.rgb * tint * light.sunShare;
+            result = 1 + (max(change, 0) * _CausticsOpacity + min(change, 0) * min(_CausticsOpacity, 1)) * amount * _CausticsColor.rgb * tint;
             WATER_PRO_DECAL_SHADOW(result, entry, restHeight, footprint, lit, light.sunShare)
         }
     }

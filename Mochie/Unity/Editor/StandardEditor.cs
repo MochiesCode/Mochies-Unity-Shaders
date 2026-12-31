@@ -8,7 +8,7 @@ namespace Mochie {
     
     public class StandardEditor : ShaderGUI, IPostMaterialUpgradeCallback, IBuildTargetSyncCallback {
 
-        public static Dictionary<Material, Toggles> foldouts = new Dictionary<Material, Toggles>();
+        public static FoldoutStates foldouts = new FoldoutStates();
         Toggles toggles = new Toggles(new string[] {
             "Shader Variant",
             "Primary Textures",
@@ -55,7 +55,7 @@ namespace Mochie {
             { "Debug/Render Settings", "render-settings-1" },
         });
         
-        string versionLabel = "v2.16.1";
+        string versionLabel = "v2.17";
 
         // Variant Settings
         MaterialProperty _BlendMode = null;
@@ -63,6 +63,9 @@ namespace Mochie {
         MaterialProperty _TriplanarCoordSpace = null;
         MaterialProperty _TimeSource = null;
         MaterialProperty _Cutoff = null;
+        MaterialProperty _SoftenEdgeToggle = null;
+        MaterialProperty _SoftenEdge = null;
+        MaterialProperty _SoftenEdgeBias = null;
         MaterialProperty _AlphaSource = null;
         MaterialProperty _MipMapRescaling = null;
         MaterialProperty _MipMapScale = null;
@@ -196,7 +199,6 @@ namespace Mochie {
         MaterialProperty _VertexMask = null;
         MaterialProperty _VertexMaskChannel = null;
         MaterialProperty _UVVertexMaskSet = null;
-        MaterialProperty _UVVertexMaskSwizzle = null;
         MaterialProperty _UVVertexMaskScroll = null;
         MaterialProperty _UVVertexMaskRotation = null;
 
@@ -268,7 +270,7 @@ namespace Mochie {
         MaterialProperty _SaturationPost = null;
         MaterialProperty _BrightnessPost = null;
         MaterialProperty _ContrastPost = null;
-        MaterialProperty _ACES = null;
+        MaterialProperty _Tonemapping = null;
         // MaterialProperty _ColorGradingLUT = null;
         // MaterialProperty _ColorGradingLUTStrength = null;
         MaterialProperty _Hue = null;
@@ -335,6 +337,7 @@ namespace Mochie {
         // Lightmapping Settings
         MaterialProperty _BAKERY_LMSPEC = null;
         MaterialProperty _BakeryLMSpecStrength = null;
+        MaterialProperty _BakeryLMSpecRoughness = null;
         MaterialProperty _BAKERY_SHNONLINEAR = null;
         MaterialProperty _BakeryMode = null;
         MaterialProperty _BicubicSampling = null;
@@ -374,6 +377,8 @@ namespace Mochie {
 
         // Render Settings
         MaterialProperty _Culling = null;
+        MaterialProperty _OffsetFactor = null;
+        MaterialProperty _OffsetUnits = null;
         MaterialProperty _QueueOffset = null;
         MaterialProperty _UnityFogToggle = null;
         MaterialProperty _VertexBaseColor = null;
@@ -397,6 +402,7 @@ namespace Mochie {
         bool emissionEnabled = false;
         bool firstTimeApply = true;
         bool isHeightmapped = false;
+        bool isTriplanar = false;
 
         #region OnGUI
         public override void OnMaterialPreviewGUI(MaterialEditor materialEditor, Rect r, GUIStyle background){
@@ -421,7 +427,8 @@ namespace Mochie {
 
             bool isMobile = MGUI.IsMobileVersion(mat);
 
-            SetGrabPass(mat, MGUI.IsMobileBuildTarget());
+            foreach (Material target in me.targets)
+                SetGrabPass(target, MGUI.IsMobileBuildTarget());
 
             if (firstTimeApply){
                 SetKeywords(mat);
@@ -429,17 +436,20 @@ namespace Mochie {
                 firstTimeApply = false;
             }
 
-            if (mat.GetInt("_MaterialResetCheck") == 0){
-                mat.SetInt("_MaterialResetCheck", 1);
-                SetKeywords(mat);
-                SetBlendMode(mat);
+            foreach (Material target in me.targets){
+                if (target.GetInt("_MaterialResetCheck") == 0){
+                    target.SetInt("_MaterialResetCheck", 1);
+                    SetKeywords(target);
+                    SetBlendMode(target);
+                }
             }
 
             // Add mat to foldout dictionary if it isn't in there yet
             if (!foldouts.ContainsKey(mat))
                 foldouts.Add(mat, toggles);
 
-            isHeightmapped = (_PrimaryWorkflow.floatValue == 1 && _PackedHeight.floatValue == 1) || (_PrimaryWorkflow.floatValue != 1 && _HeightMap.textureValue);
+            isTriplanar = !isMobile && _PrimarySampleMode.floatValue == 3;
+            isHeightmapped = !isTriplanar && !isMobile && ((_PrimaryWorkflow.floatValue == 1 && _PackedHeight.floatValue == 1) || (_PrimaryWorkflow.floatValue != 1 && _HeightMap.textureValue));
 
             string headerText = "STANDARD";
             if (isMobile) headerText += " MOBILE";
@@ -504,7 +514,7 @@ namespace Mochie {
                             }
                         }
                         me.ShaderProperty(_SmoothnessToggle, Tips.smoothnessModeLabel);
-                        if (_PrimarySampleMode.floatValue == 3 || (_DetailSampleMode.floatValue == 3 && !isMobile))
+                        if (isTriplanar || (_DetailSampleMode.floatValue == 3 && !isMobile))
                             me.ShaderProperty(_TriplanarCoordSpace, Tips.triplanarCoordinatesLabel);
                         me.ShaderProperty(_TimeSource, Tips.timeSourceLabel);
                         me.ShaderProperty(_BlendMode, Tips.standBlendModeLabel);
@@ -519,15 +529,65 @@ namespace Mochie {
                                 me.ShaderProperty(_MipMapScale, Tips.mipMapScaleLabel);
                             }
                             me.ShaderProperty(_Cutoff, Tips.alphaCutoffLabel);
+                            MGUI.ToggleSlider(me, Tips.softenEdgeLabel, _SoftenEdgeToggle, _SoftenEdge);
+                            if (_SoftenEdgeToggle.floatValue == 1)
+                                me.ShaderProperty(_SoftenEdgeBias, Tips.softenEdgeBiasLabel);
                         });
                     }
-                    if (_BlendMode.floatValue == 1 && MGUI.IsMobileBuildTarget()){
-                        MGUI.DisplayWarning("Please note that cutout can be EXTREMELY expensive on mobile platforms, and it is HIGHLY recommended to avoid using it there.");
+                    if ((_BlendMode.floatValue == 1 || _BlendMode.floatValue == 4) && MGUI.IsMobileBuildTarget()){
+                        MGUI.DisplayWarning("Please note that cutout and dithered can be EXTREMELY expensive on mobile platforms, and it is HIGHLY recommended to avoid using them there.");
                         MGUI.Space2();
+                    }
+                    if (isMobile && EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android){
+                        List<string> drops = GetMobileSamplerDrops(mat);
+                        if (drops.Count > 0){
+                            MGUI.DisplayInfo("Android shaders can use at most 16 textures. In a lightmapped scene with shadowmask and realtime shadows, this material would use more, so Android drops: " + string.Join(", ", drops) + ".");
+                            MGUI.Space2();
+                        }
                     }
                 });
             }
             Foldouts.EndFoldout();
+        }
+
+        // Mirrors the sampler budget at the top of StandardDefines.cginc
+        static List<string> GetMobileSamplerDrops(Material mat){
+            bool lightVolumes = mat.IsKeywordEnabled("_LIGHTVOLUMES_ON");
+            bool detailBase = mat.IsKeywordEnabled("_DETAIL_MAINTEX_ON");
+            bool detailNormal = mat.IsKeywordEnabled("_DETAIL_NORMAL_ON");
+            bool detail = detailBase || detailNormal;
+            bool reflections = mat.IsKeywordEnabled("_REFLECTIONS_ON");
+            bool blending = reflections && ProbeBlendingOnMobile();
+            bool areaLit = mat.IsKeywordEnabled("_AREALIT_ON");
+            bool ltcgi = mat.IsKeywordEnabled("LTCGI");
+            int lightmaps = mat.IsKeywordEnabled("BAKERY_SH") || mat.IsKeywordEnabled("BAKERY_RNM") ? 4 : 2;
+            int count = 2 + (mat.IsKeywordEnabled("_WORKFLOW_PACKED_ON") ? 1 : 3) + (mat.IsKeywordEnabled("_NORMALMAP_ON") ? 1 : 0) + (mat.IsKeywordEnabled("_EMISSION_ON") ? 1 : 0)
+                + (detailBase ? 1 : 0) + (detailNormal ? 1 : 0) + (detail ? 2 : 0) + (reflections ? 1 : 0) + (blending ? 1 : 0) + (lightVolumes ? 4 : 0)
+                + lightmaps + 2 + (areaLit ? 6 : 0) + (ltcgi ? 8 : 0);
+            var drops = new List<string>();
+            void Drop(bool present, int samplers, string label){
+                if (present && count > 16){
+                    drops.Add(label);
+                    count -= samplers;
+                }
+            }
+            Drop(lightVolumes, 1, "Light Volumes clustering");
+            Drop(lightVolumes, 1, "Light Volumes light shadows");
+            Drop(detail, 1, "the detail mask");
+            Drop(blending, 1, "reflection probe blending");
+            Drop(lightVolumes, 1, "Light Volumes light cookies");
+            Drop(detail, (detailBase ? 1 : 0) + (detailNormal ? 1 : 0) + 1, "the detail maps");
+            Drop(areaLit, 6, "AreaLit");
+            Drop(ltcgi, 8, "LTCGI");
+            return drops;
+        }
+
+        static bool ProbeBlendingOnMobile(){
+            foreach (var tier in new[]{UnityEngine.Rendering.GraphicsTier.Tier1, UnityEngine.Rendering.GraphicsTier.Tier2, UnityEngine.Rendering.GraphicsTier.Tier3}){
+                if (UnityEditor.Rendering.EditorGraphicsSettings.GetTierSettings(BuildTargetGroup.Android, tier).reflectionProbeBlending)
+                    return true;
+            }
+            return false;
         }
         #endregion
 
@@ -570,7 +630,7 @@ namespace Mochie {
                         else if (_PrimaryWorkflow.floatValue == 1) {
                             me.TexturePropertySingleLine(Tips.packedMapLabel, _PackedMap);
                             MGUI.sRGBWarning(_PackedMap);
-                            if (_PackedHeight.floatValue == 1 && _PrimarySampleMode.floatValue != 3 && !isMobile){
+                            if (_PackedHeight.floatValue == 1 && !isTriplanar && !isMobile){
                                 me.TexturePropertySingleLine(Tips.heightMaskLabel, _HeightMask, _HeightMask.textureValue ? _HeightMaskChannel : null);
                             }
                         }
@@ -594,7 +654,7 @@ namespace Mochie {
                             me.ShaderProperty(_MetallicChannel, Tips.metallicChannelLabel);
                             me.ShaderProperty(_RoughnessChannel, _SmoothnessToggle.floatValue == 0 ? Tips.roughnessChannelLabel : Tips.smoothnessChannelLabel);
                             me.ShaderProperty(_OcclusionChannel, Tips.occlusionChannelLabel);
-                            if (_PackedHeight.floatValue == 1 && _PrimarySampleMode.floatValue != 3 && !isMobile){
+                            if (_PackedHeight.floatValue == 1 && !isTriplanar && !isMobile){
                                 me.ShaderProperty(_HeightChannel, Tips.heightChannelLabel);
                             }
                         });
@@ -605,7 +665,7 @@ namespace Mochie {
                         });
                     }
 
-                    if (isHeightmapped && _PrimarySampleMode.floatValue != 3 && !isMobile){
+                    if (isHeightmapped){
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_HeightStrength, Tips.heightMapPackedLabel);
                             me.ShaderProperty(_HeightSteps, Tips.heightStepsLabel);
@@ -623,7 +683,7 @@ namespace Mochie {
                     }
 
                     MGUI.PropertyGroup(()=>{
-                        if (_PrimarySampleMode.floatValue != 3){
+                        if (!isTriplanar){
                             me.ShaderProperty(_UVMainSet, Tips.uvSetLabel);
                             if (_UVMainSet.floatValue >= 5){
                                 me.ShaderProperty(_UVMainSwizzle, Tips.swizzleLabel);
@@ -641,7 +701,7 @@ namespace Mochie {
         }
 
         void DoHeightMap(bool isMobile){
-            if (_PrimarySampleMode.floatValue != 3 && !isMobile){
+            if (!isTriplanar && !isMobile){
                 me.TexturePropertySingleLine(Tips.heightMapLabel, _HeightMap);
                 MGUI.sRGBWarning(_HeightMap);
                 if (_HeightMap.textureValue)
@@ -686,7 +746,7 @@ namespace Mochie {
                     });
                     if (_EmissionMap.textureValue){
                         MGUI.PropertyGroup(()=>{
-                            if (_PrimarySampleMode.floatValue != 3){
+                            if (!isTriplanar){
                                 me.ShaderProperty(_UVEmissionSet, Tips.uvSetLabel);
                                 if (_UVEmissionSet.floatValue >= 5){
                                     me.ShaderProperty(_UVEmissionSwizzle, Tips.swizzleLabel);
@@ -725,7 +785,7 @@ namespace Mochie {
                             me.ShaderProperty(_DetailColor, Tips.detailTintLabel);
                             MGUI.Space4();
                         }
-                        me.TexturePropertySingleLine(Tips.detailAlbedoLabel, _DetailMainTex, _DetailMainTex.textureValue ? _DetailMainTexStrength : null, _DetailMainTex.textureValue ? _DetailMainTexBlend : null);
+                        me.TexturePropertySingleLine(Tips.detailAlbedoLabel, _DetailMainTex, _DetailMainTex.textureValue ? _DetailMainTexStrength : null, _DetailMainTex.textureValue && _DetailMaskMode.floatValue != 1 ? _DetailMainTexBlend : null);
                         me.TexturePropertySingleLine(Tips.detailNormalMapLabel, _DetailNormalMap, _DetailNormalMap.textureValue ? _DetailNormalStrength : null);
                         MGUI.NormalWarning(_DetailNormalMap);
                         if (_DetailWorkflow.floatValue == 0){
@@ -742,7 +802,7 @@ namespace Mochie {
                             me.TexturePropertySingleLine(Tips.packedMapLabel, _DetailPackedMap);
                             MGUI.sRGBWarning(_DetailPackedMap);
                         }
-                        me.TexturePropertySingleLine(Tips.detailMaskLabel, _DetailMask, _DetailMask.textureValue ? _DetailMaskChannel : null, _DetailMask.textureValue ? _DetailMaskMode : null);
+                        me.TexturePropertySingleLine(Tips.detailMaskLabel, _DetailMask, _DetailMask.textureValue ? _DetailMaskChannel : null, _DetailMask.textureValue || _DetailMaskMode.floatValue == 1 ? _DetailMaskMode : null);
                     });
                     if (_DetailWorkflow.floatValue == 1){
                         MGUI.PropertyGroup(()=>{
@@ -787,20 +847,22 @@ namespace Mochie {
         }
 
         void DoPackPrimaryTextures(){
-            Undo.RecordObjects(me.targets, "Pack Textures");
+            Material[] mats = TexturePacker.GetUnpacked(me.targets, "_PrimaryWorkflow");
+            Undo.RecordObjects(mats, "Pack Textures");
             bool allPacked = true;
-            foreach (Material target in me.targets)
+            foreach (Material target in mats)
                 allPacked &= PackPrimaryTextures(target);
             if (allPacked){
-                _PrimaryWorkflow.floatValue = 1f;
-                _OcclusionChannel.floatValue = 0f;
-                _RoughnessChannel.floatValue = 1f;
-                _MetallicChannel.floatValue = 2f;
-                _HeightChannel.floatValue = 3f;
-                _PackedMetallicStrength.floatValue = 1f;
-                _PackedRoughnessStrength.floatValue = 1f;
-                _PackedOcclusionStrength.floatValue = 1f;
-                foreach (Material target in me.targets){
+                foreach (Material target in mats){
+                    Undo.RecordObject(target, "Pack Textures");
+                    target.SetInt("_PrimaryWorkflow", 1);
+                    target.SetInt("_OcclusionChannel", 0);
+                    target.SetInt("_RoughnessChannel", 1);
+                    target.SetInt("_MetallicChannel", 2);
+                    target.SetInt("_HeightChannel", 3);
+                    target.SetFloat("_PackedMetallicStrength", 1f);
+                    target.SetFloat("_PackedRoughnessStrength", 1f);
+                    target.SetFloat("_PackedOcclusionStrength", 1f);
                     target.SetInt("_PackedHeight", target.GetTexture("_HeightMap") ? 1 : 0);
                     SetKeywords(target);
                     SetBlendMode(target);
@@ -810,16 +872,18 @@ namespace Mochie {
         }
 
         void DoPackDetailTextures(){
-            Undo.RecordObjects(me.targets, "Pack Textures");
+            Material[] mats = TexturePacker.GetUnpacked(me.targets, "_DetailWorkflow");
+            Undo.RecordObjects(mats, "Pack Textures");
             bool allPacked = true;
-            foreach (Material target in me.targets)
+            foreach (Material target in mats)
                 allPacked &= PackDetailTextures(target);
             if (allPacked){
-                _DetailWorkflow.floatValue = 1f;
-                _DetailOcclusionChannel.floatValue = 0f;
-                _DetailRoughnessChannel.floatValue = 1f;
-                _DetailMetallicChannel.floatValue = 2f;
-                foreach (Material target in me.targets){
+                foreach (Material target in mats){
+                    Undo.RecordObject(target, "Pack Textures");
+                    target.SetInt("_DetailWorkflow", 1);
+                    target.SetInt("_DetailOcclusionChannel", 0);
+                    target.SetInt("_DetailRoughnessChannel", 1);
+                    target.SetInt("_DetailMetallicChannel", 2);
                     SetKeywords(target);
                     SetBlendMode(target);
                 }
@@ -893,7 +957,7 @@ namespace Mochie {
                         }
                         me.TexturePropertySingleLine(Tips.detailAlbedoLabel, _DetailMainTex, _DetailMainTex.textureValue ? _DetailMainTexStrength : null, _DetailMainTex.textureValue && _DetailMaskMode.floatValue != 1 ? _DetailMainTexBlend : null);
                         me.TexturePropertySingleLine(Tips.detailNormalMapLabel, _DetailNormalMap, _DetailNormalMap.textureValue ? _DetailNormalStrength : null);
-                        me.TexturePropertySingleLine(Tips.detailMaskLabel, _DetailMask, _DetailMask.textureValue ? _DetailMaskChannel : null, _DetailMask.textureValue ? _DetailMaskMode : null);
+                        me.TexturePropertySingleLine(Tips.detailMaskLabel, _DetailMask, _DetailMask.textureValue ? _DetailMaskChannel : null, _DetailMask.textureValue || _DetailMaskMode.floatValue == 1 ? _DetailMaskMode : null);
                     });
                     if (_DetailMainTex.textureValue || _DetailNormalMap.textureValue){
                         MGUI.PropertyGroup(()=>{
@@ -914,12 +978,14 @@ namespace Mochie {
         #region Specularity
         void DoSpecularity(Material mat, bool isMobile){
             bool hasSSR = !isMobile && !MGUI.IsMobileBuildTarget();
+            bool hasMirror = !MGUI.IsMobileBuildTarget();
             if (Foldouts.DoFoldout(foldouts, mat, "Specularity", Foldouts.Style.Standard)) {
                 MGUI.PropertyGroupParent(()=>{
                     MGUI.PropertyGroup(()=>{
                         MGUI.ToggleFloat(me, Tips.specularHighlightsLabel, _SpecularHighlightsToggle, _SpecularHighlightStrength);
                         MGUI.ToggleFloat(me, Tips.cubemapReflectionsLabel, _ReflectionsToggle, _ReflectionStrength);
-                        MGUI.ToggleFloat(me, Tips.mirrorReflectionsLabel, _MirrorReflectionsToggle, _MirrorReflectionStrength);
+                        if (hasMirror)
+                            MGUI.ToggleFloat(me, Tips.mirrorReflectionsLabel, _MirrorReflectionsToggle, _MirrorReflectionStrength);
                         if (hasSSR){
                             MGUI.ToggleFloat(me, Tips.ssrLabel, _SSRToggle, _SSRStrength);
                             if (_SSRToggle.floatValue == 1){
@@ -938,7 +1004,7 @@ namespace Mochie {
                         MGUI.ToggleFloat(me, Tips.gsaaLabel, _GSAAToggle, _GSAAStrength);
                         MGUI.ToggleSlider(me, Tips.reflShadowsLabel, _SpecularOcclusionToggle, _SpecularOcclusionStrength);
                     });
-                    if (_MirrorReflectionsToggle.floatValue == 1){
+                    if (_MirrorReflectionsToggle.floatValue == 1 && hasMirror){
                         MGUI.DisplayInfo("Mirror reflections require a VRChat mirror component with this material's shader selected in its custom shader field. They replace environment reflections and cost as much as any other VRChat mirror, use them sparingly!");
                     }
                     if (_SSRToggle.floatValue == 1 && hasSSR){
@@ -1211,11 +1277,11 @@ namespace Mochie {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
                             // me.TexturePropertySingleLine(Tips.colorGradingLUTLabel, _ColorGradingLUT, _ColorGradingLUTStrength);
+                            me.ShaderProperty(_Tonemapping, Tips.tonemappingLabel);
                             me.ShaderProperty(_HuePost, Tips.hueLabel);
                             me.ShaderProperty(_SaturationPost, Tips.saturationLabel);
                             me.ShaderProperty(_BrightnessPost, Tips.brightnessLabel);
                             me.ShaderProperty(_ContrastPost, Tips.contrastLabel);
-                            me.ShaderProperty(_ACES, Tips.acesLabel);
                         });
                     });
                 }
@@ -1268,9 +1334,9 @@ namespace Mochie {
         #region UVs
         void DoUVs(Material mat, bool isMobile){
 
-            bool needsHeightMaskUV = isHeightmapped && _HeightMask.textureValue && !isMobile;
+            bool needsHeightMaskUV = isHeightmapped && _HeightMask.textureValue;
             bool needsDetailMaskUV = _DetailMask.textureValue;
-            bool needsRainMaskUV = _RainToggle.floatValue == 1 && _RainMask.textureValue;
+            bool needsRainMaskUV = _RainToggle.floatValue == 1 && _RainMask.textureValue && !isMobile;
             bool needsEmissionMaskUV = emissionEnabled && _EmissionMask.textureValue && !isMobile;
             bool needsAlphaMaskUV = _AlphaMask.textureValue && _AlphaSource.floatValue == 1 && _BlendMode.floatValue > 0;
             bool needsVertexMaskUV = _VertexManipulationToggle.floatValue == 1 && _VertexMask.textureValue && !isMobile;
@@ -1353,8 +1419,6 @@ namespace Mochie {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.PropertyGroup(()=>{
                                     me.ShaderProperty(_UVVertexMaskSet, Tips.uvSetLabel.text);
-                                    if (_UVVertexMaskSet.floatValue >= 5)
-                                        me.ShaderProperty(_UVVertexMaskSwizzle, Tips.swizzleLabel);
                                     MGUI.TextureSOScroll(me, _VertexMask, _UVVertexMaskScroll);
                                     me.ShaderProperty(_UVVertexMaskRotation, Tips.rotationLabel);
                                 });
@@ -1389,14 +1453,8 @@ namespace Mochie {
 
         #region LTCGI
         void DoLTCGI(Material mat){
-            if (Shader.Find("LTCGI/Blur Prefilter") != null){
+            if (MGUI.LTCGIInstalled)
                 LTCGILayout(mat);
-            }
-            else {
-                _LTCGI.floatValue = 0;
-                mat.SetInt("_LTCGI", 0);
-                mat.DisableKeyword("LTCGI");
-            }
         }
 
         void LTCGILayout(Material mat){
@@ -1421,35 +1479,8 @@ namespace Mochie {
 
         #region AreaLit
         void DoAreaLit(Material mat){
-            if (Shader.Find("AreaLit/Standard") != null){
+            if (MGUI.AreaLitInstalled)
                 AreaLitLayout(mat);
-            }
-            else {
-                _AreaLitToggle.floatValue = 0f;
-                mat.SetInt("_AreaLitToggle", 0);
-                mat.DisableKeyword("_AREALIT_ON");
-            }
-        }
-
-        void CheckTrilinear(Texture tex) {
-            if(!tex)
-                return;
-            if(tex.mipmapCount <= 1) {
-                me.HelpBoxWithButton(
-                    EditorGUIUtility.TrTextContent("Mip maps are required, please enable them in the texture import settings."),
-                    EditorGUIUtility.TrTextContent("OK"));
-                return;
-            }
-            if(tex.filterMode != FilterMode.Trilinear) {
-                if(me.HelpBoxWithButton(
-                    EditorGUIUtility.TrTextContent("Trilinear filtering is required, and aniso is recommended."),
-                    EditorGUIUtility.TrTextContent("Fix Now"))) {
-                    tex.filterMode = FilterMode.Trilinear;
-                    tex.anisoLevel = 1;
-                    EditorUtility.SetDirty(tex);
-                }
-                return;
-            }
         }
 
         void AreaLitLayout(Material mat){
@@ -1468,13 +1499,13 @@ namespace Mochie {
                         );
                         me.TexturePropertySingleLine(lightMeshText, _LightMesh);
                         me.TexturePropertySingleLine(Tips.lightTex0Label, _LightTex0);
-                        CheckTrilinear(_LightTex0.textureValue);
+                        MGUI.CheckTrilinear(_LightTex0.textureValue, me);
                         me.TexturePropertySingleLine(Tips.lightTex1Label, _LightTex1);
-                        CheckTrilinear(_LightTex1.textureValue);
+                        MGUI.CheckTrilinear(_LightTex1.textureValue, me);
                         me.TexturePropertySingleLine(Tips.lightTex2Label, _LightTex2);
-                        CheckTrilinear(_LightTex2.textureValue);
+                        MGUI.CheckTrilinear(_LightTex2.textureValue, me);
                         me.TexturePropertySingleLine(Tips.lightTex3Label, _LightTex3);
-                        CheckTrilinear(_LightTex3.textureValue);
+                        MGUI.CheckTrilinear(_LightTex3.textureValue, me);
                         me.TexturePropertySingleLine(Tips.areaLitOcclusionLabel, _AreaLitOcclusion);
                         if (_AreaLitOcclusion.textureValue){
                             me.ShaderProperty(_AreaLitOcclusionUVSet, Tips.uvSetLabel);
@@ -1496,16 +1527,18 @@ namespace Mochie {
                     MGUI.PropertyGroup(()=>{
                         me.ShaderProperty(_BakeryMode, Tips.bakeryModeLabel);
                         MGUI.ToggleFloat(me, Tips.bakerySpecularHighlightsLabel, _BAKERY_LMSPEC, _BakeryLMSpecStrength);
+                        if (_BAKERY_LMSPEC.floatValue == 1)
+                            me.ShaderProperty(_BakeryLMSpecRoughness, Tips.roughnessModifierLabel);
                     });
                     MGUI.PropertyGroup(()=>{
                         me.ShaderProperty(_BicubicSampling, Tips.bicubicLightmapLabel);
-                        if ((_PrimaryWorkflow.floatValue != 1 && _HeightMap.textureValue) || (_PrimaryWorkflow.floatValue == 1 && _PackedHeight.floatValue == 1))
+                        if (isHeightmapped)
                             me.ShaderProperty(_ApplyHeightOffset, Tips.heightmapLightmapLabel);
                         me.ShaderProperty(_BAKERY_SHNONLINEAR, Tips.nonlinearSHToggleLabel);
                         me.DoubleSidedGIField();
                         me.ShaderProperty(_IgnoreRealtimeGI, Tips.ignoreRealtimeGILabel);
                     });
-                    if ((_PrimaryWorkflow.floatValue != 1 && _HeightMap.textureValue) || (_PrimaryWorkflow.floatValue == 1 && _PackedHeight.floatValue == 1)){
+                    if (isHeightmapped){
                         if (_ApplyHeightOffset.floatValue == 1){
                             MGUI.DisplayWarning("Please note that due to lightmaps being atlased, manipulating their uvs often reveals visual artifacts, and is often not recommended. Be sure to check for artifacts if using this option.");
                         }
@@ -1521,11 +1554,14 @@ namespace Mochie {
             if (Foldouts.DoFoldout(foldouts, mat, "Render Settings", Foldouts.Style.Standard)){
                 MGUI.PropertyGroupParent(()=>{
                     MGUI.PropertyGroup(()=>{
-                        _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
+                        if (!_QueueOffset.hasMixedValue)
+                            _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
                         me.ShaderProperty(_QueueOffset, Tips.queueOffsetLabel);
                         MGUI.SpaceN1();
                         MGUI.DummyProperty(Tips.renderQueueLabel, mat.renderQueue.ToString());
                         me.ShaderProperty(_Culling, Tips.cullingLabel);
+                        me.ShaderProperty(_OffsetFactor, Tips.depthOffsetFactorLabel);
+                        me.ShaderProperty(_OffsetUnits, Tips.depthOffsetUnitsLabel);
                         me.EnableInstancingField();
                     });
                     MGUI.PropertyGroup(()=>{
@@ -1571,9 +1607,12 @@ namespace Mochie {
                     if (Foldouts.DoFoldout(foldouts, mat, "Debug/Render Settings", Foldouts.Style.Thin)) {
                         MGUI.PropertyGroupParent(()=>{
                             MGUI.PropertyGroup(()=>{
-                                me.ShaderProperty(_SrcBlend, Tips.sourceBlendOpLabel);
-                                me.ShaderProperty(_DstBlend, Tips.destinationBlendOpLabel);
-                                me.ShaderProperty(_ZWrite, Tips.zWriteLabel);
+                                // The Blending Mode sets these
+                                using (new EditorGUI.DisabledScope(true)){
+                                    me.ShaderProperty(_SrcBlend, Tips.sourceBlendOpLabel);
+                                    me.ShaderProperty(_DstBlend, Tips.destinationBlendOpLabel);
+                                    me.ShaderProperty(_ZWrite, Tips.zWriteLabel);
+                                }
                                 me.ShaderProperty(_ZTest, Tips.zTestLabel);
                             });
                         });
@@ -1595,6 +1634,23 @@ namespace Mochie {
             MGUI.SetRainTextures(mat, !MGUI.IsMobileVersion(mat) && SafeGetInt(mat, "_RainToggle") == 1 && SafeGetInt(mat, "_RainMode") != 1);
         }
 
+        public static void SetMirrorWrap(Material mat){
+            if (!mat.HasProperty("_MirrorWrap"))
+                return;
+            Vector4 mirror = Vector4.zero;
+            Texture primary = mat.GetTexture("_DefaultSampler");
+            Texture detail = mat.GetTexture("_DefaultDetailSampler");
+            if (primary){
+                mirror.x = primary.wrapModeU == TextureWrapMode.Mirror ? 1 : 0;
+                mirror.y = primary.wrapModeV == TextureWrapMode.Mirror ? 1 : 0;
+            }
+            if (detail){
+                mirror.z = detail.wrapModeU == TextureWrapMode.Mirror ? 1 : 0;
+                mirror.w = detail.wrapModeV == TextureWrapMode.Mirror ? 1 : 0;
+            }
+            mat.SetVector("_MirrorWrap", mirror);
+        }
+
         static bool SSRCanShow(Material mat){
             if (SafeGetInt(mat, "_RainToggle") == 1 && SafeGetInt(mat, "_RainMode") != 1)
                 return true;
@@ -1608,6 +1664,24 @@ namespace Mochie {
             string map = workflow == 1 ? "_PackedMap" : (workflow == 2 && SafeGetInt(mat, "_SmoothnessSource") == 1 ? "_SpecGlossMap" : "_RoughnessMap");
             float lowest = SafeGetInt(mat, "_SmoothnessToggle") == 1 ? 1 - strength : (mat.GetTexture(map) ? 0 : strength);
             return lowest < 0.2f;
+        }
+
+        // Unity Standard's properties for VRChat's fallback
+        static void SetFallbackProperties(Material mat){
+            if (!mat.HasProperty("_Glossiness"))
+                return;
+            int workflow = SafeGetInt(mat, "_PrimaryWorkflow");
+            bool packed = workflow == 1;
+            string roughnessMap = packed ? "_PackedMap" : (workflow == 2 && SafeGetInt(mat, "_SmoothnessSource") == 1 ? "_SpecGlossMap" : "_RoughnessMap");
+            Texture metallicMap = mat.GetTexture(packed ? "_PackedMap" : "_MetallicMap");
+            float roughness = mat.GetFloat(packed ? "_PackedRoughnessStrength" : "_RoughnessStrength");
+            float metallic = mat.GetFloat(packed ? "_PackedMetallicStrength" : "_MetallicStrength");
+            mat.SetFloat("_Glossiness", mat.GetTexture(roughnessMap) ? 0.5f : 1f - Mathf.Abs(SafeGetInt(mat, "_SmoothnessToggle") - roughness));
+            mat.SetFloat("_Metallic", workflow == 2 || metallicMap ? 0f : metallic);
+            mat.SetTexture("_BumpMap", mat.GetTexture("_NormalMap"));
+            mat.SetFloat("_BumpScale", mat.GetFloat("_NormalStrength"));
+            int blendMode = SafeGetInt(mat, "_BlendMode");
+            mat.SetFloat("_Mode", blendMode == 4 ? 2 : blendMode);
         }
 
         void SetProperties(Material mat){
@@ -1642,6 +1716,8 @@ namespace Mochie {
                 mat.SetInt("_SampleOcclusion", mat.GetTexture("_OcclusionMap") ? 1 : 0);
             if (mat.HasProperty("_SampleCustomLUT"))
                 mat.SetInt("_SampleCustomLUT", mat.GetTexture("_ColorGradingLUT") ? 1 : 0);
+            SetFallbackProperties(mat);
+            SetMirrorWrap(mat);
 
             MGUI.SetKeyword(mat, "_EMISSION_ON", isEmissive);
             MGUI.SetKeyword(mat, "_PARALLAX_ON", enableParallax);
@@ -1673,9 +1749,10 @@ namespace Mochie {
             MGUI.SetKeyword(mat, "BAKERY_LMSPEC", SafeGetInt(mat, "_BAKERY_LMSPEC") == 1);
             MGUI.SetKeyword(mat, "BAKERY_SHNONLINEAR", SafeGetInt(mat, "_BAKERY_SHNONLINEAR") == 1);
             MGUI.SetKeyword(mat, "_BICUBIC_SAMPLING_ON", SafeGetInt(mat, "_BicubicSampling") == 1);
-            MGUI.SetKeyword(mat, "_AREALIT_ON", SafeGetInt(mat, "_AreaLitToggle") == 1);
-            MGUI.SetKeyword(mat, "_OPAQUELIGHTS_OFF", SafeGetInt(mat, "_AreaLitToggle") == 1 && SafeGetInt(mat, "_OpaqueLights") == 0);
-            MGUI.SetKeyword(mat, "LTCGI", SafeGetInt(mat, "_LTCGI") == 1);
+            bool areaLit = SafeGetInt(mat, "_AreaLitToggle") == 1 && MGUI.AreaLitInstalled;
+            MGUI.SetKeyword(mat, "_AREALIT_ON", areaLit);
+            MGUI.SetKeyword(mat, "_OPAQUELIGHTS_OFF", areaLit && SafeGetInt(mat, "_OpaqueLights") == 0);
+            MGUI.SetKeyword(mat, "LTCGI", SafeGetInt(mat, "_LTCGI") == 1 && MGUI.LTCGIInstalled);
             MGUI.SetKeyword(mat, "_LIGHTVOLUMES_ON", SafeGetInt(mat, "_LightVolumesToggle") == 1);
             MGUI.SetKeyword(mat, "_LIGHTVOLUMES_PERLIGHT_ON", SafeGetInt(mat, "_LightVolumesToggle") == 1 && SafeGetInt(mat, "_LightVolumeSpecularity") == 2);
             MGUI.SetKeyword(mat, "_MATERIAL_DEBUG_ON", SafeGetInt(mat, "_MaterialDebugMode") == 1);
@@ -1697,7 +1774,7 @@ namespace Mochie {
         }
 
         static void SetBlendMode(Material mat, bool mobileTarget){
-            bool ssrToggle = SafeGetInt(mat, "_SSRToggle") == 1 && !mobileTarget;
+            bool ssr = SafeGetInt(mat, "_SSRToggle") == 1 && SSRCanShow(mat) && !mobileTarget;
             bool isMobile = MGUI.IsMobileVersion(mat);
             int blendMode = SafeGetInt(mat, "_BlendMode");
             int queueOffset = SafeGetInt(mat, "_QueueOffset");
@@ -1711,11 +1788,13 @@ namespace Mochie {
                     mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
                     mat.SetInt("_ZWrite", 1);
                     mat.DisableKeyword("_ALPHATEST_ON");
+                    mat.DisableKeyword("_ALPHADITHER_ON");
                     mat.DisableKeyword("_ALPHABLEND_ON");
                     mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                    mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry+queueOffset;
-                    if (ssrToggle && !isMobile)
+                    if (ssr && !isMobile)
                         mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest+51+queueOffset;
+                    else
+                        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry+queueOffset;
                     break;
                 case 1:
                     mat.SetOverrideTag("RenderType", "TransparentCutout");
@@ -1723,11 +1802,27 @@ namespace Mochie {
                     mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
                     mat.SetInt("_ZWrite", 1);
                     mat.EnableKeyword("_ALPHATEST_ON");
+                    mat.DisableKeyword("_ALPHADITHER_ON");
                     mat.DisableKeyword("_ALPHABLEND_ON");
                     mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                    mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest+queueOffset;
-                    if (ssrToggle && !isMobile)
+                    if (ssr && !isMobile)
                         mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest+51+queueOffset;
+                    else
+                        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest+queueOffset;
+                    break;
+                case 4:
+                    mat.SetOverrideTag("RenderType", "TransparentCutout");
+                    mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                    mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+                    mat.SetInt("_ZWrite", 1);
+                    mat.DisableKeyword("_ALPHATEST_ON");
+                    mat.EnableKeyword("_ALPHADITHER_ON");
+                    mat.DisableKeyword("_ALPHABLEND_ON");
+                    mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                    if (ssr && !isMobile)
+                        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest+51+queueOffset;
+                    else
+                        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest+queueOffset;
                     break;
                 case 2:
                     mat.SetOverrideTag("RenderType", "Transparent");
@@ -1735,6 +1830,7 @@ namespace Mochie {
                     mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
                     mat.SetInt("_ZWrite", 0);
                     mat.DisableKeyword("_ALPHATEST_ON");
+                    mat.DisableKeyword("_ALPHADITHER_ON");
                     mat.EnableKeyword("_ALPHABLEND_ON");
                     mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
                     mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent+mat.GetInt("_QueueOffset");
@@ -1745,6 +1841,7 @@ namespace Mochie {
                     mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
                     mat.SetInt("_ZWrite", 0);
                     mat.DisableKeyword("_ALPHATEST_ON");
+                    mat.DisableKeyword("_ALPHADITHER_ON");
                     mat.DisableKeyword("_ALPHABLEND_ON");
                     mat.EnableKeyword("_ALPHAPREMULTIPLY_ON");
                     mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent+mat.GetInt("_QueueOffset");
@@ -1769,15 +1866,16 @@ namespace Mochie {
         }
 
         void TransferStandardTextures(Material mat, Shader oldShader){
-            if (oldShader == null)
-                return;
-            if (oldShader == Shader.Find("Standard") || oldShader == Shader.Find("Autodesk Interactive") || oldShader == Shader.Find("Standard (Specular setup)") || oldShader == Shader.Find("Silent/Filamented") || oldShader == Shader.Find("Silent/Filamented (Roughness setup)") || oldShader == Shader.Find("Silent/Filamented (Specular setup)")){
+            if (MGUI.IsUnityStandard(oldShader)){
                 Texture bumpMap = GetOldTexture(mat, oldShader, "_BumpMap");
                 Texture metallicGlossMap = GetOldTexture(mat, oldShader, "_MetallicGlossMap");
                 Texture parallaxMap = GetOldTexture(mat, oldShader, "_ParallaxMap");
                 Texture detailAlbedoMap = GetOldTexture(mat, oldShader, "_DetailAlbedoMap");
-                if (bumpMap != null)
+                if (bumpMap != null){
                     mat.SetTexture("_NormalMap", bumpMap);
+                    if (oldShader.FindPropertyIndex("_BumpScale") >= 0)
+                        mat.SetFloat("_NormalStrength", Mathf.Clamp01(mat.GetFloat("_BumpScale")));
+                }
                 if (metallicGlossMap != null)
                     mat.SetTexture("_MetallicMap", metallicGlossMap);
                 if (parallaxMap != null)
@@ -1785,7 +1883,7 @@ namespace Mochie {
                 if (detailAlbedoMap != null)
                     mat.SetTexture("_DetailMainTex", detailAlbedoMap);
             }
-            if (oldShader == Shader.Find("Autodesk Interactive") || oldShader == Shader.Find("Silent/Filamented (Roughness setup)")){
+            if (MGUI.IsUnityRoughness(oldShader)){
                 Texture specGlossMap = mat.GetTexture("_SpecGlossMap");
                 if (specGlossMap != null){
                     mat.SetTexture("_RoughnessMap", specGlossMap);
@@ -1801,7 +1899,7 @@ namespace Mochie {
             bool albedoAlphaSmoothness;
 
             public static SpecularSetup Read(Material mat, Shader oldShader){
-                if (oldShader == null || (oldShader != Shader.Find("Standard (Specular setup)") && oldShader != Shader.Find("Silent/Filamented (Specular setup)")))
+                if (!MGUI.IsUnitySpecular(oldShader))
                     return null;
                 return new SpecularSetup {
                     specColor = mat.HasProperty("_SpecColor") ? mat.GetColor("_SpecColor") : new Color(0.2f, 0.2f, 0.2f, 1f),
@@ -1831,7 +1929,7 @@ namespace Mochie {
             float glossMapScale;
 
             public static MetallicSetup Read(Material mat, Shader oldShader){
-                if (oldShader == null || (oldShader != Shader.Find("Standard") && oldShader != Shader.Find("Silent/Filamented")))
+                if (!MGUI.IsUnityMetallic(oldShader))
                     return null;
                 if (!mat.GetTexture("_MetallicGlossMap") || mat.GetTexture("_OcclusionMap") || mat.GetTexture("_ParallaxMap") || SafeGetInt(mat, "_SmoothnessTextureChannel") == 1)
                     return null;
@@ -1854,13 +1952,96 @@ namespace Mochie {
             }
         }
 
+        // Unity's metallic and smoothness (or roughness) sliders, or its metallic map without packing
+        class MetallicValues {
+            float glossiness;
+            float metallic;
+            bool hasMetallicMap;
+            bool albedoAlphaSmoothness;
+            bool isRoughness;
+            bool hasRoughnessMap;
+
+            public static MetallicValues Read(Material mat, Shader oldShader){
+                if (!MGUI.IsUnityMetallic(oldShader) && !MGUI.IsUnityRoughness(oldShader))
+                    return null;
+                return new MetallicValues {
+                    isRoughness = MGUI.IsUnityRoughness(oldShader),
+                    hasRoughnessMap = mat.HasProperty("_SpecGlossMap") && mat.GetTexture("_SpecGlossMap"),
+                    glossiness = mat.HasProperty("_Glossiness") ? mat.GetFloat("_Glossiness") : 0.5f,
+                    metallic = mat.HasProperty("_Metallic") ? mat.GetFloat("_Metallic") : 0f,
+                    hasMetallicMap = mat.HasProperty("_MetallicGlossMap") && mat.GetTexture("_MetallicGlossMap"),
+                    albedoAlphaSmoothness = SafeGetInt(mat, "_SmoothnessTextureChannel") == 1
+                };
+            }
+
+            public void Apply(Material mat){
+                mat.SetFloat("_MetallicStrength", hasMetallicMap ? 1f : metallic);
+                if (isRoughness){
+                    mat.SetFloat("_RoughnessStrength", hasRoughnessMap ? 1f : glossiness);
+                    return;
+                }
+                if (!hasMetallicMap && !albedoAlphaSmoothness){
+                    mat.SetInt("_SmoothnessToggle", 1);
+                    mat.SetFloat("_RoughnessStrength", glossiness);
+                }
+            }
+        }
+
+        // What every Unity setup has under other names: the blending mode, height scale and detail maps
+        class SharedValues {
+            int mode;
+            float parallax;
+            bool hasDetailMaps;
+            Vector2 detailScale;
+            Vector2 detailOffset;
+            float detailNormalScale;
+            int uvSec;
+
+            public static SharedValues Read(Material mat, Shader oldShader){
+                if (!MGUI.IsUnityStandard(oldShader))
+                    return null;
+                bool hasDetailMap = mat.HasProperty("_DetailAlbedoMap");
+                return new SharedValues {
+                    mode = SafeGetInt(mat, "_Mode"),
+                    parallax = mat.HasProperty("_Parallax") ? mat.GetFloat("_Parallax") : 0.02f,
+                    hasDetailMaps = (hasDetailMap && mat.GetTexture("_DetailAlbedoMap")) || (mat.HasProperty("_DetailNormalMap") && mat.GetTexture("_DetailNormalMap")),
+                    detailScale = hasDetailMap ? mat.GetTextureScale("_DetailAlbedoMap") : Vector2.one,
+                    detailOffset = hasDetailMap ? mat.GetTextureOffset("_DetailAlbedoMap") : Vector2.zero,
+                    detailNormalScale = mat.HasProperty("_DetailNormalMapScale") ? mat.GetFloat("_DetailNormalMapScale") : 1f,
+                    uvSec = SafeGetInt(mat, "_UVSec")
+                };
+            }
+
+            public void Apply(Material mat){
+                mat.SetInt("_BlendMode", mode);
+                if (mat.GetTexture("_HeightMap"))
+                    mat.SetFloat("_HeightStrength", parallax);
+                if (!hasDetailMaps)
+                    return;
+                // Mulx2
+                mat.SetInt("_DetailMainTexBlend", 3);
+                mat.SetTextureScale("_DetailMainTex", detailScale);
+                mat.SetTextureOffset("_DetailMainTex", detailOffset);
+                mat.SetFloat("_DetailNormalStrength", Mathf.Clamp01(detailNormalScale));
+                mat.SetInt("_UVDetailSet", uvSec);
+                // Unity's detail mask is an alpha that tiles with the main maps
+                mat.SetInt("_DetailMaskChannel", 3);
+                mat.SetTextureScale("_DetailMask", mat.GetTextureScale("_MainTex"));
+                mat.SetTextureOffset("_DetailMask", mat.GetTextureOffset("_MainTex"));
+            }
+        }
+
         public override void AssignNewShaderToMaterial(Material mat, Shader oldShader, Shader newShader) {
             SpecularSetup specularSetup = SpecularSetup.Read(mat, oldShader);
             MetallicSetup metallicSetup = MetallicSetup.Read(mat, oldShader);
+            MetallicValues metallicValues = metallicSetup == null ? MetallicValues.Read(mat, oldShader) : null;
+            SharedValues sharedValues = SharedValues.Read(mat, oldShader);
             base.AssignNewShaderToMaterial(mat, oldShader, newShader);
             TransferStandardTextures(mat, oldShader);
             specularSetup?.Apply(mat);
             metallicSetup?.Apply(mat);
+            metallicValues?.Apply(mat);
+            sharedValues?.Apply(mat);
             SetKeywords(mat);
             SetBlendMode(mat);
         }
@@ -1870,6 +2051,11 @@ namespace Mochie {
             SetKeywords(mat);
             SetBlendMode(mat);
         }
+
+        public override void ValidateMaterial(Material mat) => VariantSetup.Queue(mat, variant => {
+            OnAfterMaterialUpgraded(variant);
+            SetGrabPass(variant, MGUI.IsMobileBuildTarget());
+        });
         #endregion
     }
 }

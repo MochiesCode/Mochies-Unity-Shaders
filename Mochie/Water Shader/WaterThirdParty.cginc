@@ -49,7 +49,7 @@
         AreaLightFragInput ai;
         ai.pos = position;
         ai.normal = normal;
-        ai.view = -viewDir;
+        ai.view = viewDir;
         ai.roughness = roughBRDF * _AreaLitRoughnessMult;
         ai.occlusion = 1;
         ai.screenPos = screenPos;

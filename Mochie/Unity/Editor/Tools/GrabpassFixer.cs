@@ -43,7 +43,7 @@ namespace Mochie {
             switch (mat.shader.name){
                 case "Mochie/Standard":
                 case "Mochie/Splat Mapping":
-                    grabpass = mat.GetInt("_SSRToggle") == 1;
+                    grabpass = mat.GetInt("_SSRToggle") == 1 && mat.IsKeywordEnabled("_SSR_ON");
                     always = true;
                     break;
                 case "Mochie/Standard Mobile":
@@ -51,7 +51,7 @@ namespace Mochie {
                     always = true;
                     break;
                 case "Mochie/Glass":
-                case "Mochie/Glass (Two Pass)":
+                case "Hidden/Mochie/Glass (Two Pass)":
                     grabpass = mat.GetInt("_BlendMode") == 0;
                     always = true;
                     break;

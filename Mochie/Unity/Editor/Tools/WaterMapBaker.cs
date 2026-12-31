@@ -50,19 +50,60 @@ namespace Mochie {
         // Where the water's map goes: where its map already is, so a rebake keeps the asset, else beside the scene. Waters with
         // the same name would share a file there, so a map another water has goes under a new name
         internal static string GetDefaultPath(Renderer water){
-            foreach (Material mat in GetWaterMaterials(water)){
+            string scenePath = water.gameObject.scene.path;
+            string folder = string.IsNullOrEmpty(scenePath) ? null : Path.Combine(Path.GetDirectoryName(scenePath), Path.GetFileNameWithoutExtension(scenePath)).Replace('\\', '/');
+            List<Material> mats = GetWaterMaterials(water);
+            foreach (Material mat in mats){
                 Texture map = mat.GetTexture("_WaterMap");
                 string existing = map != null ? AssetDatabase.GetAssetPath(map) : null;
-                if (!string.IsNullOrEmpty(existing) && existing.EndsWith(".asset") && !IsOtherWaters(water, existing))
+                if (!string.IsNullOrEmpty(existing) && existing.EndsWith(".asset") && !IsOtherWaters(water, existing) && !IsOtherMaterials(mats, existing, folder))
                     return existing;
             }
-            string scenePath = water.gameObject.scene.path;
-            if (string.IsNullOrEmpty(scenePath))
+            if (folder == null)
                 return null;
-            string folder = Path.Combine(Path.GetDirectoryName(scenePath), Path.GetFileNameWithoutExtension(scenePath)).Replace('\\', '/');
             if (!AssetDatabase.IsValidFolder(folder))
                 AssetDatabase.CreateFolder(Path.GetDirectoryName(folder).Replace('\\', '/'), Path.GetFileName(folder));
             return GetFreePath(water, folder + "/" + water.name + " Water Map.asset");
+        }
+
+        const string OwnerTag = "MochieWaterMap:";
+
+        static string GetGuid(Material mat) => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(mat));
+
+        // The map's import settings keep the material it was baked for
+        static void SetOwner(string path, Material mat){
+            string guid = GetGuid(mat);
+            AssetImporter importer = AssetImporter.GetAtPath(path);
+            if (guid == "" || importer == null || importer.userData == OwnerTag + guid)
+                return;
+            importer.userData = OwnerTag + guid;
+            importer.SaveAndReimport();
+        }
+
+        // Whether the file was baked for a water that still has it and isn't one of these, also in scenes that aren't open.
+        // Maps without an owner are from older versions: outside the scene's folder, any other water with the file has it
+        internal static bool IsOtherMaterials(List<Material> own, string path, string folder = null){
+            List<string> guids = own.ConvertAll(GetGuid);
+            AssetImporter importer = AssetImporter.GetAtPath(path);
+            if (importer != null && importer.userData.StartsWith(OwnerTag, System.StringComparison.Ordinal)){
+                string owner = importer.userData.Substring(OwnerTag.Length);
+                return !guids.Contains(owner) && HasFile(owner, path);
+            }
+            if (folder != null && path.StartsWith(folder + "/", System.StringComparison.Ordinal))
+                return false;
+            foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { "Assets" })){
+                if (!guids.Contains(guid) && HasFile(guid, path))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool HasFile(string guid, string path){
+            string matPath = AssetDatabase.GUIDToAssetPath(guid);
+            if (matPath == "" || System.Array.IndexOf(AssetDatabase.GetDependencies(matPath, false), path) < 0)
+                return false;
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            return mat != null && mat.HasProperty("_WaterMap");
         }
 
         // The path, or a new name beside it when another water has the file there
@@ -107,38 +148,64 @@ namespace Mochie {
             if (filter == null || filter.sharedMesh == null)
                 return null;
             List<Material> mats = GetWaterMaterials(water);
-            if (mats.Count == 0 || !TryGetSun(mats[0], out Vector3 toSun))
+            if (mats.Count == 0)
                 return null;
             Bounds bounds = water.bounds;
             float height = water.transform.TransformPoint(filter.sharedMesh.bounds.center).y;
             var area = new Rect(bounds.min.x, bounds.min.z, bounds.size.x, bounds.size.z);
-            Texture2D heights = MakeHeights(water, Path.GetFileNameWithoutExtension(path) + " Heights", out Vector4 heightsUV);
-            Texture2DArray tex = Bake(area, height, toSun, path, mats, GetLightmapTexelMeters(water), heights, heightsUV);
-            if (tex != null){
-                bakeShore?.Invoke(water, mats, path, tex);
-                WaterAreaField.MakeWetness(water, mats, Path.GetDirectoryName(path).Replace('\\', '/'));
+            offWater = water.gameObject.activeInHierarchy ? null : water.transform;
+            try {
+                Texture2D heights = MakeHeights(water, Path.GetFileNameWithoutExtension(path) + " Heights", out Vector4 heightsUV);
+                Texture2DArray tex = Bake(area, height, GetSun(mats[0]), path, mats, GetLightmapTexelMeters(water), heights, heightsUV);
+                if (tex != null){
+                    bakeShore?.Invoke(water, mats, path, tex);
+                    WaterAreaField.MakeWetness(water, mats, Path.GetDirectoryName(path).Replace('\\', '/'));
+                }
+                return tex;
             }
-            return tex;
+            finally {
+                offWater = null;
+            }
+        }
+
+        // The water that's baking, while it's off in the editor. What's off together with it counts as on
+        static Transform offWater;
+
+        internal static IEnumerable<T> FindOn<T>(GameObject root) where T : Component => root.GetComponentsInChildren<T>(offWater != null).Where(IsOn);
+
+        static bool IsOn(Component c){
+            if (c.gameObject.activeInHierarchy)
+                return true;
+            return offWater != null && IsOnWith(c.transform, offWater);
+        }
+
+        // Whether everything that turns an object off turns the water off too
+        internal static bool IsOnWith(Transform t, Transform water){
+            for (; t != null; t = t.parent){
+                if (!t.gameObject.activeSelf && !water.IsChildOf(t))
+                    return false;
+            }
+            return true;
         }
 
         // Mochie Pro's shore map, baked beside the water map
         internal static System.Func<MeshRenderer, List<Material>, string, Texture2DArray, bool> bakeShore;
 
-        // The direction the water will light itself from: the realtime sun, else the baked one, else its own light direction
-        internal static bool TryGetSun(Material mat, out Vector3 toSun){
+        // The direction the water will light itself from: the realtime sun, else the baked one, else its own light direction.
+        // A sun under the horizon counts as straight overhead, since most of the map doesn't need one
+        internal static Vector3 GetSun(Material mat){
+            Vector3 toSun = FindSun(mat);
+            return toSun.y > 0.01f ? toSun : Vector3.up;
+        }
+
+        static Vector3 FindSun(Material mat){
             // Light Direction's override stands in for the scene's sun
-            if (mat.HasProperty("_LightDirToggle") && mat.GetInt("_LightDirToggle") == 1){
-                toSun = ((Vector3)mat.GetVector("_LightDir")).normalized;
-                return toSun.y > 0.01f;
-            }
+            if (mat.HasProperty("_LightDirToggle") && mat.GetInt("_LightDirToggle") == 1)
+                return ((Vector3)mat.GetVector("_LightDir")).normalized;
             Light sun = RenderSettings.sun;
-            if (sun != null && sun.isActiveAndEnabled && sun.type == LightType.Directional && sun.lightmapBakeType != LightmapBakeType.Baked){
-                toSun = -sun.transform.forward;
-                return toSun.y > 0.01f;
-            }
-            if (!WaterLightDirection.TryGetBakedSun(out toSun))
-                toSun = ((Vector3)mat.GetVector("_LightDir")).normalized;
-            return toSun.y > 0.01f;
+            if (sun != null && sun.isActiveAndEnabled && sun.type == LightType.Directional && sun.lightmapBakeType != LightmapBakeType.Baked)
+                return -sun.transform.forward;
+            return WaterLightDirection.TryGetBakedSun(out Vector3 toSun) ? toSun : ((Vector3)mat.GetVector("_LightDir")).normalized;
         }
 
         public static Texture2DArray Bake(Rect area, float height, Vector3 toSun, string path, List<Material> mats, float lightmapTexel = 0, Texture2D heights = null, Vector4 heightsUV = default){
@@ -157,6 +224,8 @@ namespace Mochie {
             // Texels inside a caster, like the ground under a beach or a post, hold no water, but the water's edge and the swash
             // read them, so they take the values of the water texels nearest them
             bool[] inside = RenderInside(area, width, length, height, casters, aboveRange);
+            ushort[] downData = RenderSun(area, width, length, height, Vector3.up, casters, aboveRange, belowRange);
+            FillSunken(inside, downData, width, length);
             // The moments keep those texels blocked instead: a sun ray that meets the surface inside a post or the ground went
             // through it, so the water it would light stays in that shadow
             var momentsSun = (ushort[])sunData.Clone();
@@ -175,7 +244,6 @@ namespace Mochie {
             float[] scale = GetDepthScale(sunData, width, length, texelMeters, belowRange);
             // The seabed straight down, where nothing under the surface reads as deep water. Inside a caster it takes the
             // nearest water's depth too, so a beach's shallows run out to the shoreline
-            ushort[] downData = RenderSun(area, width, length, height, Vector3.up, casters, aboveRange, belowRange);
             var seabed = new float[width * length];
             for (int t = 0; t < seabed.Length; t++)
                 seabed[t] = Mathf.Min(Mathf.HalfToFloat(downData[t * 2 + 1]), NoSeabedDepth);
@@ -211,12 +279,12 @@ namespace Mochie {
             if (tex != null){
                 EditorUtility.CopySerialized(made, tex);
                 Object.DestroyImmediate(made);
-                EditorUtility.SetDirty(tex);
             }
             else {
                 AssetDatabase.CreateAsset(made, path);
                 tex = made;
             }
+            MakeUnreadable(tex);
             Texture2D moments = KeepSubAsset(path, tex, MakeMoments(momentsSun, scale, width, length, tex.name + " Moments"));
             Vector4 shoreFixUV = Vector4.zero;
             Texture2D shoreFix = shoreline ? MakeShoreFix(shoreDistances, shoreAways, width, length, area, lightmapTexel, tex.name + " Shore Fix", out shoreFixUV) : null;
@@ -225,6 +293,7 @@ namespace Mochie {
             if (heights != null)
                 heights = KeepSubAsset(path, tex, heights);
             AssetDatabase.SaveAssetIfDirty(tex);
+            SetOwner(path, mats[0]);
 
             foreach (Material mat in mats){
                 Undo.RecordObject(mat, "Bake Water Map");
@@ -575,36 +644,107 @@ namespace Mochie {
         static List<(Renderer renderer, Material mat, int subMesh, int pass)> FindCasters(float height, out float aboveRange, out float belowRange){
             var casters = new List<(Renderer renderer, Material mat, int subMesh, int pass)>();
             float bottom = height, top = height;
-            foreach (MeshRenderer renderer in Object.FindObjectsOfType<MeshRenderer>()){
-                if (!renderer.enabled || !renderer.gameObject.activeInHierarchy || renderer.shadowCastingMode == ShadowCastingMode.Off)
+            foreach (MeshRenderer renderer in Object.FindObjectsOfType<MeshRenderer>(offWater != null)){
+                if (!renderer.enabled || !IsOn(renderer) || !IsCaster(renderer))
                     continue;
-                if ((GameObjectUtility.GetStaticEditorFlags(renderer.gameObject) & StaticEditorFlags.ContributeGI) == 0)
-                    continue;
-                var filter = renderer.GetComponent<MeshFilter>();
-                if (filter == null || filter.sharedMesh == null)
-                    continue;
-                int subMeshes = filter.sharedMesh.subMeshCount;
+                int subMeshes = renderer.GetComponent<MeshFilter>().sharedMesh.subMeshCount;
                 Material[] rendererMats = renderer.sharedMaterials;
-                bool casts = false;
                 for (int s = 0; s < rendererMats.Length; s++){
-                    Material mat = rendererMats[s];
-                    // Unity leaves transparent queues out of its shadow maps too
-                    if (mat == null || mat.renderQueue > 2500 || mat.HasProperty("_WaterMap") || mat.shader.name.Contains("Water"))
-                        continue;
-                    int pass = GetShadowCasterPass(mat);
-                    if (pass < 0)
-                        continue;
-                    casters.Add((renderer, mat, Mathf.Min(s, subMeshes - 1), pass));
-                    casts = true;
+                    int pass = GetCasterPass(rendererMats[s]);
+                    if (pass >= 0)
+                        casters.Add((renderer, rendererMats[s], Mathf.Min(s, subMeshes - 1), pass));
                 }
-                if (casts){
-                    bottom = Mathf.Min(bottom, renderer.bounds.min.y);
-                    top = Mathf.Max(top, renderer.bounds.max.y);
-                }
+                bottom = Mathf.Min(bottom, renderer.bounds.min.y);
+                top = Mathf.Max(top, renderer.bounds.max.y);
             }
             aboveRange = top - height + 1;
             belowRange = height - bottom + 1;
             return casters;
+        }
+
+        internal static bool IsCaster(MeshRenderer renderer){
+            if (renderer.shadowCastingMode == ShadowCastingMode.Off || (GameObjectUtility.GetStaticEditorFlags(renderer.gameObject) & StaticEditorFlags.ContributeGI) == 0)
+                return false;
+            if (!renderer.TryGetComponent(out MeshFilter filter) || filter.sharedMesh == null)
+                return false;
+            return System.Array.Exists(renderer.sharedMaterials, m => GetCasterPass(m) >= 0);
+        }
+
+        // Unity leaves transparent queues out of its shadow maps too
+        static int GetCasterPass(Material mat){
+            if (mat == null || mat.renderQueue > 2500 || mat.HasProperty("_WaterMap") || mat.shader.name.Contains("Water"))
+                return -1;
+            return GetShadowCasterPass(mat);
+        }
+
+        // How much of the surface (m2) or of a point's sky objects have to change before the map bakes again
+        const float ChangedArea = 0.1f, ChangedSky = 0.02f;
+        const int ChangeSize = 1024;
+        static Material boxMat;
+
+        // Whether objects that came, went or moved would show in the water's map. Their bounding boxes stand in for them, drawn
+        // after everything that stayed, so what's hidden from the water behind other objects doesn't count
+        internal static bool IsMapChanged(MeshRenderer water, List<Bounds> boxes, HashSet<int> changed){
+            Material mat = GetWaterMaterials(water)[0];
+            float height = water.transform.TransformPoint(water.GetComponent<MeshFilter>().sharedMesh.bounds.center).y;
+            Vector3 toSun = GetSun(mat).normalized;
+            var casters = FindCasters(height, out float aboveRange, out float belowRange);
+            casters.RemoveAll(c => changed.Contains(c.renderer.GetInstanceID()));
+            Vector2 lo = Vector2.positiveInfinity, hi = Vector2.negativeInfinity;
+            var slope = new Vector2(toSun.x, toSun.z) / toSun.y;
+            float skyShare = 0;
+            foreach (Bounds box in boxes){
+                aboveRange = Mathf.Max(aboveRange, box.max.y - height + 1);
+                belowRange = Mathf.Max(belowRange, height - box.min.y + 1);
+                foreach (Vector2 shift in new[] { Vector2.zero, slope * (height - box.min.y), slope * (height - box.max.y) }){
+                    lo = Vector2.Min(lo, new Vector2(box.min.x, box.min.z) + shift);
+                    hi = Vector2.Max(hi, new Vector2(box.max.x, box.max.z) + shift);
+                }
+                // The most of the sky it can cover for the water right under it
+                float radius = box.extents.magnitude, up = box.center.y - height;
+                if (box.max.y > height)
+                    skyShare += up > radius ? radius * radius / (up * up) : 1;
+            }
+            boxMat = new Material(Shader.Find("Standard"));
+            try {
+                Bounds bounds = water.bounds;
+                Rect area = Rect.MinMaxRect(Mathf.Max(lo.x, bounds.min.x), Mathf.Max(lo.y, bounds.min.z), Mathf.Min(hi.x, bounds.max.x), Mathf.Min(hi.y, bounds.max.z));
+                if (area.width > 0 && area.height > 0 && IsSurfaceChanged(area, height, toSun, casters, boxes, aboveRange, belowRange))
+                    return true;
+                Vector4 uv = mat.GetVector("_WaterMapUV");
+                if (skyShare < ChangedSky || uv.x <= 0 || uv.y <= 0)
+                    return false;
+                area = new Rect(-uv.z / uv.x, -uv.w / uv.y, 1 / uv.x, 1 / uv.y);
+                int width = Mathf.Clamp(Mathf.CeilToInt(area.width / (4 * TexelSize)), 16, ChangeSize / 4);
+                int length = Mathf.Clamp(Mathf.CeilToInt(area.height / (4 * TexelSize)), 16, ChangeSize / 4);
+                return System.Array.Exists(RenderSky(area, width, length, height, casters, aboveRange, boxes), share => share > ChangedSky);
+            }
+            finally {
+                Object.DestroyImmediate(boxMat);
+            }
+        }
+
+        static bool IsSurfaceChanged(Rect area, float height, Vector3 toSun, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, List<Bounds> boxes, float aboveRange, float belowRange){
+            float texel = Mathf.Max(TexelSize, Mathf.Max(area.width, area.height) / ChangeSize);
+            int width = Mathf.Max(Mathf.CeilToInt(area.width / texel), 1), length = Mathf.Max(Mathf.CeilToInt(area.height / texel), 1);
+            bool[] inside = RenderInside(area, width, length, height, casters, aboveRange);
+            // Only what goes through the surface can put water inside it
+            List<Bounds> through = boxes.FindAll(b => b.min.y < height && b.max.y > height);
+            bool[] insideAfter = through.Count > 0 ? RenderInside(area, width, length, height, casters, aboveRange, through) : inside;
+            int limit = Mathf.FloorToInt(ChangedArea * width * length / (area.width * area.height));
+            foreach (Vector3 dir in new[] { toSun, Vector3.up }){
+                ushort[] before = RenderSun(area, width, length, height, dir, casters, aboveRange, belowRange);
+                ushort[] after = RenderSun(area, width, length, height, dir, casters, aboveRange, belowRange, boxes);
+                bool sun = dir == toSun;
+                int count = 0;
+                for (int t = 0; t < inside.Length; t++){
+                    if (inside[t] != insideAfter[t] || (!inside[t] && (before[t * 2 + 1] != after[t * 2 + 1] || (sun && before[t * 2] != after[t * 2]))))
+                        count++;
+                }
+                if (count > limit)
+                    return true;
+            }
+            return false;
         }
 
         // The map covers only where it changes anything. A survey of the whole water at 1 m finds where something above the
@@ -662,7 +802,7 @@ namespace Mochie {
 
         // The sun casters on the grid: r is whether anything above the surface blocks the sun ray through a texel, g how deep
         // the first caster under it is, as half floats
-        static ushort[] RenderSun(Rect area, int width, int length, float height, Vector3 toSun, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, float aboveRange, float belowRange){
+        static ushort[] RenderSun(Rect area, int width, int length, float height, Vector3 toSun, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, float aboveRange, float belowRange, List<Bounds> boxes = null){
             var above = new RenderTexture(width, length, 24, RenderTextureFormat.Depth);
             var below = new RenderTexture(width, length, 24, RenderTextureFormat.Depth);
             var sun = new RenderTexture(width, length, 0, RenderTextureFormat.RGHalf, RenderTextureReadWrite.Linear);
@@ -673,7 +813,7 @@ namespace Mochie {
             cmd.SetGlobalVector("unity_LightShadowBias", Vector4.zero);
             cmd.EnableShaderKeyword("SHADOWS_DEPTH");
             foreach (var (target, start, range) in new[] { (above, height + aboveRange, aboveRange), (below, height, belowRange) })
-                DrawCasters(cmd, casters, target, GetGridMatrix(area, height, toSun, start, range));
+                DrawCasters(cmd, casters, target, GetGridMatrix(area, height, toSun, start, range), boxes);
             cmd.DisableShaderKeyword("SHADOWS_DEPTH");
             Graphics.ExecuteCommandBuffer(cmd);
             cmd.Release();
@@ -697,7 +837,7 @@ namespace Mochie {
         // Texels whose surface point is inside a caster: straight up from the surface, the lowest face is a top facing up rather
         // than an underside facing down. Depth counts up from the surface, so each texel keeps the lowest face above it, and
         // inverting the culling keeps the faces facing down instead
-        static bool[] RenderInside(Rect area, int width, int length, float height, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, float aboveRange){
+        static bool[] RenderInside(Rect area, int width, int length, float height, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, float aboveRange, List<Bounds> boxes = null){
             var up = new RenderTexture(width, length, 24, RenderTextureFormat.Depth);
             var down = new RenderTexture(width, length, 24, RenderTextureFormat.Depth);
             var inside = new RenderTexture(width, length, 0, RenderTextureFormat.RHalf, RenderTextureReadWrite.Linear);
@@ -709,9 +849,9 @@ namespace Mochie {
             var cmd = new CommandBuffer { name = "Bake Water Map" };
             cmd.SetGlobalVector("unity_LightShadowBias", Vector4.zero);
             cmd.EnableShaderKeyword("SHADOWS_DEPTH");
-            DrawCasters(cmd, casters, up, grid);
+            DrawCasters(cmd, casters, up, grid, boxes);
             cmd.SetInvertCulling(true);
-            DrawCasters(cmd, casters, down, grid);
+            DrawCasters(cmd, casters, down, grid, boxes);
             cmd.SetInvertCulling(false);
             cmd.DisableShaderKeyword("SHADOWS_DEPTH");
             Graphics.ExecuteCommandBuffer(cmd);
@@ -731,6 +871,45 @@ namespace Mochie {
             }
             return data.Select(v => Mathf.HalfToFloat(v) > 0.5f).ToArray();
         }
+
+        // A stone sunk into the ground shows its underside before the ground's top, so it reads as water with no seabed. It's inside
+        // too where it touches the ground and no open water
+        static void FillSunken(bool[] inside, ushort[] downData, int w, int h){
+            var seen = new bool[inside.Length];
+            var part = new List<int>();
+            for (int start = 0; start < inside.Length; start++){
+                if (inside[start] || seen[start] || !HasNoSeabed(downData, start) || !IsCovered(downData, start))
+                    continue;
+                bool ground = false, open = false;
+                part.Clear();
+                part.Add(start);
+                seen[start] = true;
+                for (int k = 0; k < part.Count; k++){
+                    int x = part[k] % w, z = part[k] / w;
+                    for (int nz = Mathf.Max(z - 1, 0); nz <= Mathf.Min(z + 1, h - 1); nz++){
+                        for (int nx = Mathf.Max(x - 1, 0); nx <= Mathf.Min(x + 1, w - 1); nx++){
+                            int i = nz * w + nx;
+                            if (inside[i])
+                                ground = true;
+                            else if (!seen[i] && HasNoSeabed(downData, i)){
+                                if (IsCovered(downData, i)){
+                                    seen[i] = true;
+                                    part.Add(i);
+                                }
+                                else open = true;
+                            }
+                        }
+                    }
+                }
+                if (ground && !open){
+                    foreach (int i in part)
+                        inside[i] = true;
+                }
+            }
+        }
+
+        static bool HasNoSeabed(ushort[] downData, int i) => Mathf.HalfToFloat(downData[i * 2 + 1]) > NoSeabedDepth;
+        static bool IsCovered(ushort[] downData, int i) => Mathf.HalfToFloat(downData[i * 2]) > 0.5f;
 
         // How far inside a caster the nearest water's values reach, past the farthest the swash runs up a beach
         const float FillMeters = 4;
@@ -831,8 +1010,8 @@ namespace Mochie {
         }
 
         // The sky view: the casters above the surface along each of the sky's directions, and each direction that's open adds
-        // its share
-        static float[] RenderSky(Rect area, int width, int length, float height, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, float aboveRange){
+        // its share. With boxes, only the share they take
+        static float[] RenderSky(Rect area, int width, int length, float height, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, float aboveRange, List<Bounds> boxes = null){
             var skyDepth = new RenderTexture(width, length, 24, RenderTextureFormat.Depth);
             var sky = new RenderTexture(width, length, 0, RenderTextureFormat.RFloat, RenderTextureReadWrite.Linear);
             skyDepth.Create();
@@ -851,6 +1030,17 @@ namespace Mochie {
                 Graphics.ExecuteCommandBuffer(cmd);
                 cmd.Clear();
                 resolve.SetFloat("_SkyWeight", skyWeights[d]);
+                Graphics.Blit(null, sky, resolve, 1);
+                if (boxes == null)
+                    continue;
+                cmd.EnableShaderKeyword("SHADOWS_DEPTH");
+                cmd.SetRenderTarget(skyDepth);
+                cmd.SetViewProjectionMatrices(Matrix4x4.identity, GetGridMatrix(area, height, skyDirs[d], height + aboveRange, aboveRange));
+                DrawBoxes(cmd, boxes);
+                cmd.DisableShaderKeyword("SHADOWS_DEPTH");
+                Graphics.ExecuteCommandBuffer(cmd);
+                cmd.Clear();
+                resolve.SetFloat("_SkyWeight", -skyWeights[d]);
                 Graphics.Blit(null, sky, resolve, 1);
             }
             cmd.Release();
@@ -935,12 +1125,21 @@ namespace Mochie {
                 if (asset is Texture2D found && found.name == made.name){
                     EditorUtility.CopySerialized(made, found);
                     Object.DestroyImmediate(made);
-                    EditorUtility.SetDirty(found);
+                    MakeUnreadable(found);
                     return found;
                 }
             }
             AssetDatabase.AddObjectToAsset(made, main);
+            MakeUnreadable(made);
             return made;
+        }
+
+        // Only the GPU reads baked maps, so builds don't need a second copy of them in RAM
+        internal static void MakeUnreadable(Object map){
+            var so = new SerializedObject(map);
+            so.FindProperty("m_IsReadable").boolValue = false;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(map);
         }
 
         // The casters as 4 moments of one depth per texel (Peters and Klein 2015): z is 0 where something above the surface
@@ -1024,12 +1223,24 @@ namespace Mochie {
             return dst;
         }
 
-        static void DrawCasters(CommandBuffer cmd, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, RenderTexture target, Matrix4x4 grid){
+        static void DrawCasters(CommandBuffer cmd, List<(Renderer renderer, Material mat, int subMesh, int pass)> casters, RenderTexture target, Matrix4x4 grid, List<Bounds> boxes = null){
             cmd.SetRenderTarget(target);
             cmd.ClearRenderTarget(true, false, Color.clear, 1);
             cmd.SetViewProjectionMatrices(Matrix4x4.identity, grid);
             foreach (var caster in casters)
                 cmd.DrawRenderer(caster.renderer, caster.mat, caster.subMesh, caster.pass);
+            if (boxes != null)
+                DrawBoxes(cmd, boxes);
+        }
+
+        static void DrawBoxes(CommandBuffer cmd, List<Bounds> boxes){
+            // The first draw would skip them while their shader compiles
+            ShaderUtil.SetAsyncCompilation(cmd, false);
+            var cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+            int pass = GetShadowCasterPass(boxMat);
+            foreach (Bounds box in boxes)
+                cmd.DrawMesh(cube, Matrix4x4.TRS(box.center, Quaternion.identity, box.size), boxMat, 0, pass);
+            ShaderUtil.RestoreAsyncCompilation(cmd);
         }
 
         // The sky's directions spread evenly over the light they let through the surface: cosine weighted, then each weighted

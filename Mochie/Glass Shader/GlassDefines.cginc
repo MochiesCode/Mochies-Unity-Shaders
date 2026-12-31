@@ -1,3 +1,45 @@
+// OpenGL ES allows 16 textures per stage, variants that would use more drop features in this order
+#if defined(GLASS_MOBILE) && defined(SHADER_API_GLES3) && defined(UNITY_PASS_FORWARDBASE)
+    #if defined(_WORKFLOW_PACKED_ON)
+        #define MOBILE_MAP_SAMPLERS 1
+    #else
+        #define MOBILE_MAP_SAMPLERS 3
+    #endif
+    #if !defined(LIGHTMAP_ON)
+        #define MOBILE_LIGHTMAP_SAMPLERS 0
+    #elif defined(BAKERY_SH) || defined(BAKERY_RNM)
+        #define MOBILE_LIGHTMAP_SAMPLERS (4 + defined(SHADOWS_SHADOWMASK))
+    #elif defined(DIRLIGHTMAP_COMBINED) || defined(BAKERY_MONOSH)
+        #define MOBILE_LIGHTMAP_SAMPLERS (2 + defined(SHADOWS_SHADOWMASK))
+    #else
+        #define MOBILE_LIGHTMAP_SAMPLERS (1 + defined(SHADOWS_SHADOWMASK))
+    #endif
+    #define MOBILE_LV_SAMPLERS (defined(_LIGHTVOLUMES_ON) * (4 - defined(VRCLV_DISABLE_CLUSTERING) - defined(VRCLV_DISABLE_SHADOWS) - defined(VRCLV_DISABLE_LIGHT_LUTS)))
+    #define MOBILE_SAMPLERS (1 + MOBILE_MAP_SAMPLERS + defined(_NORMALMAP_ON) + defined(_EMISSION_ON) + defined(_REFLECTIONS_ON) * (1 + defined(UNITY_SPECCUBE_BLENDING)) + MOBILE_LV_SAMPLERS + MOBILE_LIGHTMAP_SAMPLERS + defined(SHADOWS_SCREEN) + 6 * defined(_AREALIT_ON) + 8 * defined(LTCGI))
+
+    #if defined(_LIGHTVOLUMES_ON) && MOBILE_SAMPLERS > 16
+        #define VRCLV_DISABLE_CLUSTERING
+    #endif
+    #if defined(_LIGHTVOLUMES_ON) && MOBILE_SAMPLERS > 16
+        #define VRCLV_DISABLE_SHADOWS
+    #endif
+    #if defined(_REFLECTIONS_ON) && defined(UNITY_SPECCUBE_BLENDING) && MOBILE_SAMPLERS > 16
+        #undef UNITY_SPECCUBE_BLENDING
+    #endif
+    #if defined(_LIGHTVOLUMES_ON) && MOBILE_SAMPLERS > 16
+        #define VRCLV_DISABLE_LIGHT_LUTS
+        #define VRCLV_DISABLE_POINT_COOKIES
+        #define VRCLV_DISABLE_SPOT_COOKIES
+        #define VRCLV_DISABLE_AREA_COOKIES
+    #endif
+    #if defined(_AREALIT_ON) && MOBILE_SAMPLERS > 16
+        #undef _AREALIT_ON
+    #endif
+    #if defined(LTCGI) && MOBILE_SAMPLERS > 16
+        #undef LTCGI
+    #endif
+#endif
+
 #include "UnityCG.cginc"
 #include "AutoLight.cginc"
 #include "UnityPBSLighting.cginc"
@@ -90,6 +132,7 @@ int _VRSSR;
 int _LightmappedSpecularity;
 int _IgnoreRealtimeGI;
 float _BakeryLMSpecStrength;
+float _BakeryLMSpecRoughness;
 float _LightmapDistortion;
 float _IndirectStrength;
 float _IndirectSaturation;
@@ -126,13 +169,15 @@ struct appdata {
 
 struct v2f {
     float4 pos : SV_POSITION;
-    float4 uv : TEXCOORD0;
+    // Without centroid, MSAA shades edge-on surfaces outside their triangles and they sparkle
+    // uvGrab doesn't need it, since screen coordinates are still right out there
+    centroid float4 uv : TEXCOORD0;
     float4 uvGrab : TEXCOORD1;
-    float3 worldPos : TEXCOORD2;
-    float4 lightmapUV : TEXCOORD6;
-    float3 tangentViewDir : TEXCOORD7;
-    float3 normal : NORMAL;
-    float4 tangent: TANGENT;
+    centroid float3 worldPos : TEXCOORD2;
+    centroid float4 lightmapUV : TEXCOORD6;
+    centroid float3 tangentViewDir : TEXCOORD7;
+    centroid float3 normal : NORMAL;
+    centroid float4 tangent: TANGENT;
     #if defined(EDITOR_VISUALIZATION)
         float2 vizUV    : TEXCOORD18;
         float4 lightCoord   : TEXCOORD19;

@@ -11,8 +11,8 @@ namespace Mochie {
     public class MaterialBuildTargetSync : IActiveBuildTargetChanged {
 
         // A new name when the sync does more, so projects already on a mobile target sync again (2: water materials swap to Water Mobile,
-        // 3: Water Mobile's texture keywords)
-        const string SyncedForMobileKey = "Mochie.MaterialsSyncedForMobile3";
+        // 3: Water Mobile's texture keywords, 4: glass materials swap to Glass Mobile, 5: skybox materials swap to Skybox Mobile)
+        const string SyncedForMobileKey = "Mochie.MaterialsSyncedForMobile5";
 
         public int callbackOrder => 0;
 
@@ -107,7 +107,7 @@ namespace Mochie {
                 $"{mat.renderQueue} {Float("_SrcBlend")} {Float("_DstBlend")} {string.Join(" ", mat.shaderKeywords)}";
         }
 
-        static int VariantDepth(Material mat){
+        internal static int VariantDepth(Material mat){
             int depth = 0;
             #if UNITY_2022_1_OR_NEWER
             for (Material parent = mat.parent; parent != null; parent = parent.parent)

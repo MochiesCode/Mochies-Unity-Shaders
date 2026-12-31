@@ -1,6 +1,6 @@
 Shader "Hidden/Mochie/Underwater" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20003
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20100
         
         // Base
         _DepthTint("Depth Tint", Color) = (0.11,0.26,0.26,1)

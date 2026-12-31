@@ -18,7 +18,7 @@ namespace Mochie {
     [InitializeOnLoad]
     static class WaterMaps {
 
-        public enum State { NotInScene, SceneNotSaved, NoSun, NotBaked, OutOfDate, Baked }
+        public enum State { NotInScene, SceneNotSaved, NotBaked, OutOfDate, Baked }
 
         internal class Map {
             public string name;
@@ -30,7 +30,10 @@ namespace Mochie {
         const string RecordTag = "MochieWaterMap";
         // ChangeDelay keeps a stream of edits from rehashing the scenes every frame
         const double CheckInterval = 0.5, ListInterval = 5, ChangeDelay = 0.1;
-        const float Margin = 1, SkyReach = 2;
+        // Terrain is sculpted in many short strokes, so it waits for a pause
+        const double TerrainDelay = 2;
+        // LandReach is how far over the surface an object can start and still count as land
+        const float Margin = 1, SkyReach = 2, LandReach = 0.05f;
 
         // Mochie Pro's part of the bake: the shore settings it reads, its maps for the info popup, and the files Clear deletes
         internal static Func<Material, string> proInputs;
@@ -41,8 +44,11 @@ namespace Mochie {
             public MeshRenderer renderer;
             public List<Material> mats;
             public State state = State.NotInScene;
-            public string key, bakedKey;
-            public ulong scene;
+            public string key, bakedKey, stamp;
+            // casterSum is every caster, land what always bakes again: the shore's land and the surfaces with its wetness
+            public ulong casterSum, land, settings;
+            public List<Caster> casters = new List<Caster>();
+            public Baked baked;
             public bool hashed;
             // Added to the scene since the waters were first listed, so it bakes whatever Auto Bake says
             public bool added;
@@ -51,9 +57,22 @@ namespace Mochie {
             public Vector3 toSun;
         }
 
+        struct Caster {
+            public int id;
+            public ulong hash;
+            public Bounds bounds;
+        }
+
+        // What was there when the map was baked, so later changes add up instead of each being too small to matter
+        class Baked {
+            public string stamp;
+            public ulong settings;
+            public List<Caster> casters;
+        }
+
         static List<Water> waters = new List<Water>();
         static readonly Dictionary<Material, double> bakeTimes = new Dictionary<Material, double>();
-        static double nextCheck, nextList;
+        static double nextCheck, nextList, terrainEdited = -TerrainDelay;
         static bool listDirty = true, sceneDirty = true, editing;
         // Set when a scene loads, so every stale map bakes whatever Auto Bake says. The editor's start counts as one, since it opens
         // the last scene without a sceneOpened event
@@ -72,6 +91,12 @@ namespace Mochie {
             EditorApplication.update += Update;
             EditorApplication.hierarchyChanged += () => listDirty = true;
             ObjectChangeEvents.changesPublished += OnChangesPublished;
+            TerrainCallbacks.heightmapChanged += (terrain, region, synched) => {
+                heightHashes.Remove(terrain.terrainData);
+                terrainEdited = EditorApplication.timeSinceStartup;
+                sceneDirty = true;
+            };
+            Undo.undoRedoPerformed += heightHashes.Clear;
             EditorSceneManager.sceneOpened += (scene, mode) => {
                 loaded = listDirty = sceneDirty = true;
                 listed = false;
@@ -107,7 +132,7 @@ namespace Mochie {
                 editing = false;
                 nextCheck = now;
             }
-            if (now < nextCheck || !CanBake())
+            if (now < nextCheck || now < terrainEdited + TerrainDelay || !CanBake())
                 return;
             nextCheck = now + CheckInterval;
             try {
@@ -120,6 +145,8 @@ namespace Mochie {
                 foreach (Water water in waters){
                     bool stale = water.state == State.NotBaked || water.state == State.OutOfDate;
                     if (stale && (loaded || water.added || IsAutoRebake(water.mats[0])) && !sceneDirty && water.key != water.bakedKey){
+                        if (KeepMap(water))
+                            continue;
                         Bake(water);
                         nextCheck = EditorApplication.timeSinceStartup;
                         return;
@@ -134,7 +161,7 @@ namespace Mochie {
         }
 
         static bool CanBake(){
-            return !EditorApplication.isPlayingOrWillChangePlaymode && !EditorApplication.isCompiling && !EditorApplication.isUpdating
+            return !EditorApplication.isPlaying && !EditorApplication.isPlayingOrWillChangePlaymode && !EditorApplication.isCompiling && !EditorApplication.isUpdating
                 && !BuildPipeline.isBuildingPlayer && !Lightmapping.isRunning && !IsBakeryBaking();
         }
 
@@ -168,7 +195,32 @@ namespace Mochie {
                 water.key = key;
                 if (water.state == State.Baked)
                     water.added = false;
+                SetBaked(water);
             }
+        }
+
+        static void SetBaked(Water water){
+            if (water.state == State.Baked && water.renderer.gameObject.activeInHierarchy && (water.baked == null || water.baked.stamp != water.stamp))
+                water.baked = new Baked { stamp = water.stamp, settings = water.settings, casters = water.casters };
+        }
+
+        // Keeps the map when only casters changed since its bake and the water wouldn't show it. The material's record stays, so
+        // the next upload or editor start still bakes them
+        static bool KeepMap(Water water){
+            if (water.state != State.OutOfDate || water.baked == null || water.baked.stamp != water.stamp || water.baked.settings != water.settings || !IsSunBaked(water.mats[0]))
+                return false;
+            var before = new HashSet<ulong>(water.baked.casters.ConvertAll(c => c.hash));
+            var after = new HashSet<ulong>(water.casters.ConvertAll(c => c.hash));
+            List<Caster> gone = water.baked.casters.FindAll(c => !after.Contains(c.hash)), come = water.casters.FindAll(c => !before.Contains(c.hash));
+            List<Bounds> boxes = gone.ConvertAll(c => c.bounds);
+            boxes.AddRange(come.ConvertAll(c => c.bounds));
+            if (boxes.Count > 0 && WaterMapBaker.IsMapChanged(water.renderer, boxes, new HashSet<int>(come.ConvertAll(c => c.id))))
+                return false;
+            string record = Format(GetInputs(water, water.mats[0]), water.stamp);
+            foreach (Material m in water.mats)
+                SessionState.SetString(GetRecordKey(m), record);
+            water.state = GetState(water, out water.key);
+            return water.state == State.Baked;
         }
 
         // Before uploads, every map that isn't up to date
@@ -182,9 +234,15 @@ namespace Mochie {
                 foreach (Material mat in water.mats)
                     WaterGUI.SetTextures(mat, true);
                 water.state = GetState(water, out water.key);
-                if (water.state == State.NotBaked || water.state == State.OutOfDate)
+                if (water.state == State.NotBaked || water.state == State.OutOfDate || (water.state == State.Baked && IsKept(water)))
                     Bake(water);
             }
+        }
+
+        // Whether the map was kept through a change instead of baked from it
+        static bool IsKept(Water water){
+            Material mat = water.mats[0];
+            return water.renderer.gameObject.activeInHierarchy && TryRead(mat.GetTag(RecordTag, false, ""), water.stamp, out ulong recorded) && recorded != GetInputs(water, mat);
         }
 
         static bool Bake(Water water){
@@ -195,6 +253,7 @@ namespace Mochie {
             GetState(water, out water.key);
             water.bakedKey = water.key;
             water.added = false;
+            water.baked = null;
             Material mat = water.mats[0];
             ulong inputs = GetInputs(water, mat);
             string path = WaterMapBaker.GetDefaultPath(water.renderer);
@@ -225,6 +284,7 @@ namespace Mochie {
                 bakeTimes[m] = watch.Elapsed.TotalSeconds;
             }
             water.state = GetState(water, out water.key);
+            SetBaked(water);
             return true;
         }
 
@@ -232,52 +292,63 @@ namespace Mochie {
             listDirty = false;
             nextList = now + ListInterval;
             var found = new List<Water>();
+            var off = new List<MeshRenderer>();
             for (int s = 0; s < SceneManager.sceneCount; s++){
                 Scene scene = SceneManager.GetSceneAt(s);
                 if (!scene.isLoaded)
                     continue;
                 foreach (GameObject root in scene.GetRootGameObjects()){
-                    foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>()){
-                        if (!renderer.enabled || !renderer.TryGetComponent(out MeshFilter filter) || filter.sharedMesh == null)
-                            continue;
-                        CopyPackageMaterials(renderer);
-                        List<Material> mats = null;
-                        foreach (Material mat in renderer.sharedMaterials){
-                            // A material waiting for its upgrade comes later, since saving it first hides what it saved from the upgrade's steps
-                            if (!IsBakeable(mat) || ShaderUpgrader.MochieShaderMaterialAutoUpgrade.NeedsUpgrade(mat))
-                                continue;
-                            if (mats == null)
-                                mats = new List<Material>();
-                            if (!mats.Contains(mat))
-                                mats.Add(mat);
-                        }
-                        if (mats == null)
-                            continue;
-                        Water water = waters.Find(w => w.renderer == renderer);
-                        if (water == null){
-                            water = new Water { renderer = renderer, added = listed };
-                            sceneDirty = true;
-                        }
-                        water.mats = mats;
-                        found.Add(water);
+                    foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>(true)){
+                        if (renderer.gameObject.activeInHierarchy)
+                            AddWater(renderer, found);
+                        else
+                            off.Add(renderer);
                     }
                 }
             }
+            // Water that's off can be turned on in-game, but a copy of another water shares its maps
+            foreach (MeshRenderer renderer in off)
+                AddWater(renderer, found);
             waters = found;
             listed = true;
             FitRestToUV();
         }
 
-        // The waves only know their rest position, so the wave flipbook and the underwater caustics in UV mode, and the Wave Mask in
-        // either mode, read the mesh's UVs from a fit to its xz: per material, the least squares uv = a x + b z + c over the water
-        // vertices of every mesh it's on
+        static void AddWater(MeshRenderer renderer, List<Water> found){
+            if (!renderer.enabled || !renderer.TryGetComponent(out MeshFilter filter) || filter.sharedMesh == null)
+                return;
+            CopyPackageMaterials(renderer);
+            List<Material> mats = null;
+            foreach (Material mat in renderer.sharedMaterials){
+                // A material waiting for its upgrade comes later, since saving it first hides what it saved from the upgrade's steps
+                if (!IsBakeable(mat) || ShaderUpgrader.MochieShaderMaterialAutoUpgrade.NeedsUpgrade(mat))
+                    continue;
+                if (mats == null)
+                    mats = new List<Material>();
+                if (!mats.Contains(mat))
+                    mats.Add(mat);
+            }
+            if (mats == null || (!renderer.gameObject.activeInHierarchy && found.Exists(w => w.mats.Exists(mats.Contains))))
+                return;
+            Water water = waters.Find(w => w.renderer == renderer);
+            if (water == null){
+                water = new Water { renderer = renderer, added = listed };
+                sceneDirty = true;
+            }
+            water.mats = mats;
+            found.Add(water);
+        }
+
+        // The waves only know their rest position, so the wave flipbook and the underwater caustics in UV mode, and the Wave Mask and
+        // Bakery's RNM directions in either mode, read the mesh's UVs from a fit to its xz: per material, the least squares
+        // uv = a x + b z + c over the water vertices of every mesh it's on
         static readonly Dictionary<(int, int), double[]> uvFitSums = new Dictionary<(int, int), double[]>();
 
         static bool UsesRestToUV(Material mat){
             if (!mat.HasProperty("_RestToUV0") || !mat.HasProperty("_TexCoordSpace"))
                 return false;
             bool waveMask = mat.HasProperty("_VertexOffsetMask") && mat.GetTexture("_VertexOffsetMask") != null && mat.GetFloat("_VertexOffsetMaskStrength") > 0;
-            return mat.GetInt("_TexCoordSpace") != 1 || waveMask;
+            return mat.GetInt("_TexCoordSpace") != 1 || waveMask || mat.IsKeywordEnabled("BAKERY_RNM");
         }
 
         static void FitRestToUV(){
@@ -422,17 +493,18 @@ namespace Mochie {
             if (string.IsNullOrEmpty(water.renderer.gameObject.scene.path))
                 return State.SceneNotSaved;
             Material mat = water.mats[0];
-            if (!WaterMapBaker.TryGetSun(mat, out Vector3 toSun))
-                return State.NoSun;
+            Vector3 toSun = WaterMapBaker.GetSun(mat);
             ulong inputs = GetInputs(water, mat);
             key = inputs.ToString("x16", CultureInfo.InvariantCulture) + "|" + Mathf.RoundToInt(toSun.x * 1000) + "," + Mathf.RoundToInt(toSun.y * 1000) + "," + Mathf.RoundToInt(toSun.z * 1000);
             Texture map = mat.GetTexture("_WaterMap");
             if (map == null)
                 return State.NotBaked;
-            Vector4 bakedSun = mat.GetVector("_WaterSunMapDir");
-            if (bakedSun.w < 0.5f || Vector3.Dot(bakedSun, toSun) < 0.9999f)
+            string stamp = water.stamp = GetStamp(map);
+            // What's around water that's off can be off too, so it keeps the map it has
+            if (!water.renderer.gameObject.activeInHierarchy)
+                return State.Baked;
+            if (!IsSunBaked(mat))
                 return State.OutOfDate;
-            string stamp = GetStamp(map);
             foreach (Material m in water.mats){
                 if (m.GetTexture("_WaterMap") != map || GetRecord(m, inputs, stamp) != inputs)
                     return State.OutOfDate;
@@ -440,8 +512,13 @@ namespace Mochie {
             return State.Baked;
         }
 
+        static bool IsSunBaked(Material mat){
+            Vector4 bakedSun = mat.GetVector("_WaterSunMapDir");
+            return bakedSun.w > 0.5f && Vector3.Dot(bakedSun, WaterMapBaker.GetSun(mat)) >= 0.9999f;
+        }
+
         // Raised whenever the bake writes something new, so every map rebakes once
-        const int BakeVersion = 5;
+        const int BakeVersion = 6;
 
         // What the bake reads besides the sun: the water's place and shape, its settings, and the static objects around it
         static ulong GetInputs(Water water, Material mat){
@@ -459,7 +536,7 @@ namespace Mochie {
             hash.Add(mat.GetInt("_WaterMapSize"));
             // The heights follow the mesh
             var filter = water.renderer.GetComponent<MeshFilter>();
-            hash.Add(filter != null && filter.sharedMesh != null ? filter.sharedMesh.vertexCount : 0);
+            hash.Add(GetMeshHash(filter != null ? filter.sharedMesh : null));
             hash.Add(mat.GetInt("_WetnessToggle") == 1 ? mat.GetInt("_WetnessMapSize") : 0);
             // The shore fix's reach follows the lightmap's texels
             MeshRenderer renderer = water.renderer;
@@ -471,7 +548,9 @@ namespace Mochie {
                 hash.Add(renderer.lightmapScaleOffset.y, 1e-6);
             }
             hash.Add(proInputs?.Invoke(mat));
-            hash.Add((long)water.scene);
+            hash.Add((long)water.land);
+            water.settings = hash.value;
+            hash.Add((long)water.casterSum);
             return hash.value;
         }
 
@@ -511,20 +590,21 @@ namespace Mochie {
             if (waters.Count == 0)
                 return;
             foreach (Water water in waters){
-                water.scene = 0;
+                water.casterSum = water.land = 0;
+                water.casters = new List<Caster>();
                 if (water.renderer == null)
                     continue;
                 water.hashed = true;
                 Bounds bounds = water.renderer.bounds;
                 water.area = Rect.MinMaxRect(bounds.min.x - Margin, bounds.min.z - Margin, bounds.max.x + Margin, bounds.max.z + Margin);
                 water.level = GetLevel(water.renderer);
-                if (!WaterMapBaker.TryGetSun(water.mats[0], out water.toSun))
-                    water.toSun = Vector3.up;
+                water.toSun = WaterMapBaker.GetSun(water.mats[0]);
             }
             var mats = new List<Material>();
             foreach (Water water in waters)
                 mats.AddRange(water.mats);
             WaterLightDirection.SetBakedSun(mats);
+            WaterLightDirection.SetProbeLight(waters.ConvertAll(water => water.renderer));
             for (int s = 0; s < SceneManager.sceneCount; s++){
                 Scene scene = SceneManager.GetSceneAt(s);
                 if (!scene.isLoaded)
@@ -534,13 +614,22 @@ namespace Mochie {
                         if (!renderer.enabled || GameObjectUtility.GetStaticEditorFlags(renderer.gameObject) == 0 || !IsCaster(renderer))
                             continue;
                         Bounds bounds = renderer.bounds;
-                        ulong caster = 0;
+                        bool casts = WaterMapBaker.IsCaster(renderer);
+                        ulong hash = 0;
                         foreach (Water water in waters){
                             if (water.renderer == null || !Reaches(bounds, water))
                                 continue;
-                            if (caster == 0)
-                                caster = HashRenderer(renderer, bounds);
-                            water.scene += caster;
+                            bool land = (bounds.min.y <= water.level + LandReach && water.mats.Exists(HasShoreline)) || WaterAreaField.IsSurface(renderer, water.mats);
+                            if (!casts && !land)
+                                continue;
+                            if (hash == 0)
+                                hash = HashRenderer(renderer, bounds);
+                            if (land)
+                                water.land += hash;
+                            else {
+                                water.casterSum += hash;
+                                water.casters.Add(new Caster { id = renderer.GetInstanceID(), hash = hash, bounds = bounds });
+                            }
                         }
                     }
                     foreach (Terrain terrain in root.GetComponentsInChildren<Terrain>()){
@@ -548,18 +637,17 @@ namespace Mochie {
                             continue;
                         var bounds = new Bounds();
                         bounds.SetMinMax(terrain.GetPosition(), terrain.GetPosition() + terrain.terrainData.size);
-                        ulong caster = 0;
                         foreach (Water water in waters){
-                            if (water.renderer == null || !Reaches(bounds, water))
-                                continue;
-                            if (caster == 0)
-                                caster = HashTerrain(terrain, bounds);
-                            water.scene += caster;
+                            // Only the shoreline is baked from terrain
+                            if (water.renderer != null && Reaches(bounds, water) && water.mats.Exists(HasShoreline))
+                                water.land += HashTerrain(terrain, bounds) + (ulong)GetHeightsHash(terrain.terrainData);
                         }
                     }
                 }
             }
         }
+
+        static bool HasShoreline(Material mat) => mat.HasProperty("_ShorelineToggle") && mat.GetInt("_ShorelineToggle") == 1;
 
         static bool IsCaster(Renderer renderer){
             foreach (Material mat in renderer.sharedMaterials){
@@ -583,12 +671,12 @@ namespace Mochie {
             var hash = new Hash();
             hash.Add(bounds.min, 0.01);
             hash.Add(bounds.max, 0.01);
-            hash.Add((int)GameObjectUtility.GetStaticEditorFlags(renderer.gameObject));
             hash.Add(renderer.gameObject.layer);
             hash.Add((int)renderer.shadowCastingMode);
-            Mesh mesh = renderer.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;
-            hash.Add(mesh != null ? mesh.name : "");
-            hash.Add(mesh != null ? mesh.vertexCount : 0);
+            Matrix4x4 toWorld = renderer.localToWorldMatrix;
+            for (int c = 0; c < 3; c++)
+                hash.Add((Vector3)toWorld.GetColumn(c), 0.0001);
+            hash.Add(GetMeshHash(renderer.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null));
             foreach (Material mat in renderer.sharedMaterials){
                 hash.Add(mat != null ? mat.name : "");
                 hash.Add(mat != null ? mat.renderQueue : 0);
@@ -605,6 +693,36 @@ namespace Mochie {
             hash.Add(terrain.gameObject.layer);
             hash.Add(terrain.terrainData.name);
             return hash.value;
+        }
+
+        static readonly Dictionary<int, (Hash128 file, int edits, int hash)> meshHashes = new Dictionary<int, (Hash128 file, int edits, int hash)>();
+        static readonly List<Vector3> meshVertices = new List<Vector3>();
+
+        // An edited mesh can keep its name, bounds and vertex count
+        static int GetMeshHash(Mesh mesh){
+            if (mesh == null)
+                return 0;
+            int id = mesh.GetInstanceID(), edits = EditorUtility.GetDirtyCount(mesh);
+            string path = AssetDatabase.GetAssetPath(mesh);
+            Hash128 file = path != "" ? AssetDatabase.GetAssetDependencyHash(path) : default;
+            if (path != "" && meshHashes.TryGetValue(id, out var known) && known.file == file && known.edits == edits)
+                return known.hash;
+            mesh.GetVertices(meshVertices);
+            int hash = Hash128.Compute(meshVertices).GetHashCode();
+            meshHashes[id] = (file, edits, hash);
+            return hash;
+        }
+
+        static readonly Dictionary<TerrainData, int> heightHashes = new Dictionary<TerrainData, int>();
+
+        static int GetHeightsHash(TerrainData data){
+            if (heightHashes.TryGetValue(data, out int hash))
+                return hash;
+            int size = data.heightmapResolution;
+            foreach (float height in data.GetHeights(0, 0, size, size))
+                hash = unchecked(hash * 31 + height.GetHashCode());
+            heightHashes[data] = hash;
+            return hash;
         }
 
         // FNV-1a, kept XORed with its offset basis so a new Hash starts from it
@@ -641,7 +759,6 @@ namespace Mochie {
             switch (state){
                 case State.NotInScene: return "Not in an open scene";
                 case State.SceneNotSaved: return "Scene not saved";
-                case State.NoSun: return "No sun";
                 case State.NotBaked: return "Not baked";
                 case State.OutOfDate: return "Out of date";
                 default: return "Baked";
@@ -752,6 +869,8 @@ namespace Mochie {
             List<string> files = GetMapFiles(mats);
             if (files.Count == 0)
                 return;
+            // A copied water has the original's maps until it bakes its own, so those only leave its slots
+            string[] trash = files.FindAll(path => !WaterMapBaker.IsOtherMaterials(mats, path)).ToArray();
             List<Material> wet = mats.FindAll(m => m != null && WaterAreaField.GetWetnessMap(m) != null);
             foreach (Material mat in mats){
                 if (mat == null)
@@ -770,7 +889,7 @@ namespace Mochie {
                 AssetDatabase.SaveAssetIfDirty(mat);
             }
             var failed = new List<string>();
-            AssetDatabase.MoveAssetsToTrash(files.ToArray(), failed);
+            AssetDatabase.MoveAssetsToTrash(trash, failed);
             foreach (string path in failed)
                 Debug.LogWarning($"[Mochie Water] Couldn't delete the baked map '{path}'.");
             foreach (Material mat in wet)

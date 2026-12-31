@@ -12,7 +12,7 @@ namespace Mochie {
 
     internal class UberEditor : ShaderGUI, IBuildTargetSyncCallback {
 
-        static Dictionary<Material, Toggles> foldouts = new Dictionary<Material, Toggles>();
+        static FoldoutStates foldouts = new FoldoutStates();
         Toggles toggles = new Toggles(new string[] {
                 "Shader Variant",
                 "Base",
@@ -136,7 +136,7 @@ namespace Mochie {
 
         static readonly int blendingLabelPos = 111;
 
-        string versionLabel = "v1.37.1";
+        string versionLabel = "v1.38";
         // β
         
         MaterialProperty _RenderMode = null; 
@@ -145,6 +145,9 @@ namespace Mochie {
         MaterialProperty _BlendMode = null;
         MaterialProperty _TimeSource = null;
         MaterialProperty _Cutoff = null; 
+        MaterialProperty _SoftenEdgeToggle = null;
+        MaterialProperty _SoftenEdge = null;
+        MaterialProperty _SoftenEdgeBias = null;
         MaterialProperty _DistanceFadeToggle = null;
         MaterialProperty _DistanceFadeMode = null;
         MaterialProperty _DistanceFadeMax = null;
@@ -231,6 +234,7 @@ namespace Mochie {
         MaterialProperty _AOTint = null;
         MaterialProperty _AOTintTex = null;
         MaterialProperty _ShadowToggle = null;
+        MaterialProperty _ShadowConditions = null;
         MaterialProperty _ShadowMode = null;
         MaterialProperty _ShadowTint = null;
         MaterialProperty _SmoothnessMap = null;
@@ -309,7 +313,6 @@ namespace Mochie {
         MaterialProperty _SSR = null;
         MaterialProperty _VRSSR = null;
         MaterialProperty _AttenSmoothing = null;
-        MaterialProperty _ShadowDithering = null;
         MaterialProperty _MatcapMask = null;
         MaterialProperty _PreviewAO = null;
         MaterialProperty _PreviewRough = null;
@@ -698,7 +701,7 @@ namespace Mochie {
         MaterialProperty _MatcapNormal1Str = null;
         MaterialProperty _MatcapNormal1Scroll = null;
         MaterialProperty _MatcapNormal1Mix = null;
-        MaterialProperty _ACES = null;
+        MaterialProperty _Tonemapping = null;
         MaterialProperty _MainTexRot = null;
         MaterialProperty _DetailRot = null;
         MaterialProperty _VertexColor = null;
@@ -804,14 +807,18 @@ namespace Mochie {
             foreach (var obj in _BlendMode.targets)
                 ApplyMaterialSettings((Material)obj);
 
-            if (mat.GetInt("_MaterialResetCheck") == 0){
-                mat.SetInt("_MaterialResetCheck", 1);
-                ApplyMaterialSettings(mat);
-                SetBlendMode(mat);
+            bool[] usedGrabPass = me.targets.Select(target => UsesGrabPass((Material)target)).ToArray();
+
+            foreach (Material target in me.targets){
+                if (target.GetInt("_MaterialResetCheck") == 0){
+                    target.SetInt("_MaterialResetCheck", 1);
+                    ApplyMaterialSettings(target);
+                    SetBlendMode(target);
+                }
             }
 
             Texture2D standardIcon = (Texture2D)Resources.Load("StandardIcon", typeof(Texture2D));
-            GUIContent standardButtonContent = new GUIContent(standardIcon, "Apply preset property values that visually match Standard shader.");
+            GUIContent standardButtonContent = new GUIContent(standardIcon, "Applies property values that match the look of Unity's Standard shader.");
 
             string headerText = "UBER";
             if (isUberPro && isOutline)
@@ -852,8 +859,12 @@ namespace Mochie {
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_UseAlphaMask, Tips.useAlphaMaskLabel);
                             me.ShaderProperty(_AlphaStrength, Tips.alphaStrengthLabel);
-                            if (blendMode == 1)
+                            if (blendMode == 1){
                                 me.ShaderProperty(_Cutoff, Tips.cutoutLabel);
+                                MGUI.ToggleSlider(me, Tips.softenEdgeLabel, _SoftenEdgeToggle, _SoftenEdge);
+                                if (_SoftenEdgeToggle.floatValue == 1)
+                                    me.ShaderProperty(_SoftenEdgeBias, Tips.softenEdgeBiasLabel);
+                            }
                         });
                     }
                 });
@@ -1295,7 +1306,11 @@ namespace Mochie {
                     // Shadows
                     if (Foldouts.DoFoldout(foldouts, mat, me, _ShadowToggle, "Shadows", Foldouts.Style.ThinToggle)) {
                         MGUI.ToggleGroup(_ShadowToggle.floatValue == 0);
-                        MGUI.Space2();
+                        MGUI.PropertyGroupParent(()=>{
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_ShadowConditions, Tips.shadowConditionsLabel);
+                            });
+                        });
                         if (Foldouts.DoFoldout(foldouts, mat, me, _ToonRampToggle, "Toon Ramp", Foldouts.Style.ThinShortToggle)) {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_ToonRampToggle.floatValue == 0);
@@ -1332,6 +1347,7 @@ namespace Mochie {
 
                                             TextureImporter importer = (TextureImporter) AssetImporter.GetAtPath(rampPath);
                                             importer.wrapMode = TextureWrapMode.Clamp;
+                                            importer.mipmapEnabled = false;
                                             importer.SaveAndReimport();
 
                                             _ShadowRamp.textureValue = (Texture)EditorGUIUtility.Load(rampPath);
@@ -1374,7 +1390,6 @@ namespace Mochie {
                     if (Foldouts.DoFoldout(foldouts, mat, me, _ReflectionsToggle, "Reflections", Foldouts.Style.ThinToggle)) {
                         // SSR goes over either reflection mode, and mobile build targets compile it out
                         bool hasSSR = !mobile;
-                        bool ssrWasOn = _SSR.floatValue == 1;
                         MGUI.PropertyGroupParent(() => {
                             MGUI.ToggleGroup(_ReflectionsToggle.floatValue == 0);
                             MGUI.PropertyGroup(()=>{
@@ -1400,15 +1415,6 @@ namespace Mochie {
                             });
                             MGUI.ToggleGroupEnd();
                         });
-                        if (hasSSR && !ssrWasOn && _SSR.floatValue == 1){
-                            foreach (Material target in me.targets){
-                                if (target.GetInt("_BlendMode") == 0 && target.renderQueue < 2501){
-                                    Undo.RecordObject(target, "SSR Render Queue");
-                                    target.SetInt("_QueueOffset", 2501 - GetBaseQueue(0));
-                                    SetRenderQueue(target);
-                                }
-                            }
-                        }
                         if (hasSSR && _SSR.floatValue == 1){
                             if (mat.renderQueue < 2501)
                                 MGUI.DisplayInfo("SSR requires a render queue of 2501 or above to function correctly.");
@@ -1617,18 +1623,7 @@ namespace Mochie {
                     Foldouts.EndFoldout();
 
                     if (!mobile){
-                        bool refractionWasOn = _Refraction.floatValue == 1;
-                        bool refractionFoldout = Foldouts.DoFoldout(foldouts, mat, me, _Refraction, "Refraction", Foldouts.Style.ThinToggle);
-                        if (!refractionWasOn && _Refraction.floatValue == 1){
-                            foreach (Material target in me.targets){
-                                if (target.GetInt("_BlendMode") == 0 && target.renderQueue < 2501){
-                                    Undo.RecordObject(target, "Refraction Render Queue");
-                                    target.SetInt("_QueueOffset", 2501 - GetBaseQueue(0));
-                                    SetRenderQueue(target);
-                                }
-                            }
-                        }
-                        if (refractionFoldout) {
+                        if (Foldouts.DoFoldout(foldouts, mat, me, _Refraction, "Refraction", Foldouts.Style.ThinToggle)) {
                             MGUI.PropertyGroupParent(()=>{
                                 MGUI.ToggleGroup(_Refraction.floatValue == 0);
                                 MGUI.PropertyGroup(() => {
@@ -1679,6 +1674,7 @@ namespace Mochie {
                                         
                                         TextureImporter importer = (TextureImporter) AssetImporter.GetAtPath(iridescenceRampPath);
                                         importer.wrapMode = TextureWrapMode.Clamp;
+                                        importer.mipmapEnabled = false;
                                         importer.SaveAndReimport();
                                         
                                         _IridescenceRamp.textureValue = (Texture)EditorGUIUtility.Load(iridescenceRampPath);
@@ -1829,13 +1825,12 @@ namespace Mochie {
                             me.ShaderProperty(_AutoShiftSpeed, Tips.shiftSpeedLabel);
                     });
                     MGUI.PropertyGroup(() => {
-
+                        me.ShaderProperty(_Tonemapping, Tips.tonemappingLabel);
                         MGUI.Vector3FieldRGB(_RGB, Tips.rgbMultiplierLabel);
                         me.ShaderProperty(_Saturation, Tips.saturationLabel);
                         me.ShaderProperty(_Brightness, Tips.brightnessLabel);
                         me.ShaderProperty(_Contrast, Tips.contrastLabel);
                         me.ShaderProperty(_HDR, Tips.hdrLabel);
-                        me.ShaderProperty(_ACES, Tips.acesLabel);
                     });
                     if (_TeamFiltering.floatValue == 1){
                         MGUI.PropertyGroup(() => {
@@ -1925,7 +1920,7 @@ namespace Mochie {
                             me.ShaderProperty(_FPS1, Tips.speedLabel);
                             MGUI.ToggleGroupEnd();
                             float frameCount1 = (_RowsColumns1.vectorValue.x * _RowsColumns1.vectorValue.y)-1;
-                            if (_SpritesheetMode0.floatValue == 0 && _Flipbook1.textureValue){
+                            if (_SpritesheetMode1.floatValue == 0 && _Flipbook1.textureValue){
                                 Texture2DArray t2da1 = (Texture2DArray)_Flipbook1.textureValue;
                                 frameCount1 = t2da1.depth;
                             }
@@ -1966,8 +1961,10 @@ namespace Mochie {
                             if (EditorGUI.EndChangeCheck()){
                                 if (_StencilToggle.floatValue == 0)
                                     DoAdvancedReset();
-                                else
-                                    ApplyOutlineStencilConfig(mat);
+                                else {
+                                    foreach (Material target in me.targets)
+                                        ApplyOutlineStencilConfig(target);
+                                }
                             }
                             me.ShaderProperty(_IgnoreFilterMask, Tips.ignoreFilterMaskLabel);
                             me.ShaderProperty(_UseVertexColor, Tips.useVertexColorLabel);
@@ -2310,9 +2307,11 @@ namespace Mochie {
                             MGUI.PropertyGroup(() => {
                                 me.ShaderProperty(_Range, Tips.rangeLabel);
                                 MGUI.Vector3Field(_Position, Tips.positionLabel, false);
-                                Vector3 v = _Position.vectorValue;
-                                v.z = Mathf.Clamp(v.z, 0, 10000);
-                                _Position.vectorValue = v;
+                                if (!_Position.hasMixedValue){
+                                    Vector3 v = _Position.vectorValue;
+                                    v.z = Mathf.Clamp(v.z, 0, 10000);
+                                    _Position.vectorValue = v;
+                                }
                                 MGUI.Vector3Field(_Rotation, Tips.rotationLabel, false);
                                 MGUI.DoResetButton(_Position, _Rotation, new Vector4(0,0,0.25f,0), new Vector4(0,0,0,0));
                             });
@@ -2425,7 +2424,8 @@ namespace Mochie {
                 if (Foldouts.DoFoldout(foldouts, mat, "Render Settings/General", Foldouts.Style.Thin)) {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
-                            _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
+                            if (!_QueueOffset.hasMixedValue)
+                                _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
                             me.ShaderProperty(_QueueOffset, Tips.queueOffsetLabel);
                             MGUI.SpaceN1();
                             MGUI.DummyProperty(Tips.renderQueueLabel, mat.renderQueue.ToString());
@@ -2469,7 +2469,8 @@ namespace Mochie {
                             if (isOutline){
                                 MGUI.ToggleGroup(_StencilToggle.floatValue == 0);
                                 if (MGUI.SimpleButton("Reapply Outline Configuration", MGUI.GetPropertyWidth(), EditorGUIUtility.labelWidth)){
-                                    ApplyOutlineStencilConfig(mat);
+                                    foreach (Material target in me.targets)
+                                        ApplyOutlineStencilConfig(target);
                                 }
                                 MGUI.ToggleGroupEnd();
                             }
@@ -2482,6 +2483,9 @@ namespace Mochie {
                 MGUI.Space6();
             }
             Foldouts.EndFoldout();
+
+            for (int i = 0; i < usedGrabPass.Length; i++)
+                UpdateGrabPassQueue((Material)me.targets[i], usedGrabPass[i]);
 
             MGUI.DoFooter(versionLabel, "Uber-Shader");
 
@@ -2563,17 +2567,19 @@ namespace Mochie {
         }
 
         void DoPackTextures(MaterialEditor me){
-            Undo.RecordObjects(me.targets, "Pack Textures");
+            Material[] mats = TexturePacker.GetUnpacked(me.targets, "_PBRWorkflow");
+            Undo.RecordObjects(mats, "Pack Textures");
             bool allPacked = true;
-            foreach (Material target in me.targets)
+            foreach (Material target in mats)
                 allPacked &= PackPBRTextures(target);
             if (allPacked){
-                _PBRWorkflow.floatValue = 3f;
-                _OcclusionChannel.floatValue = 0f;
-                _RoughnessChannel.floatValue = 1f;
-                _MetallicChannel.floatValue = 2f;
-                _HeightChannel.floatValue = 3f;
-                foreach (Material target in me.targets){
+                foreach (Material target in mats){
+                    Undo.RecordObject(target, "Pack Textures");
+                    target.SetInt("_PBRWorkflow", 3);
+                    target.SetInt("_OcclusionChannel", 0);
+                    target.SetInt("_RoughnessChannel", 1);
+                    target.SetInt("_MetallicChannel", 2);
+                    target.SetInt("_HeightChannel", 3);
                     target.SetInt("_EnablePackedHeight", target.GetTexture("_ParallaxMap") ? 1 : 0);
                     ApplyMaterialSettings(target);
                 }
@@ -2598,8 +2604,25 @@ namespace Mochie {
             return mat.GetInt("_Refraction") == 1 && mat.GetInt("_RenderMode") > 0;
         }
 
+        static bool UsesGrabPass(Material mat){
+            return IsSSREnabled(mat) || IsRefractionEnabled(mat);
+        }
+
         static void SetGrabPass(Material mat, bool mobile){
-            mat.SetShaderPassEnabled("Always", (IsSSREnabled(mat) || IsRefractionEnabled(mat)) && !mobile);
+            mat.SetShaderPassEnabled("Always", UsesGrabPass(mat) && !mobile);
+        }
+
+        // Opaque materials draw after the others while they use the grab pass
+        static void UpdateGrabPassQueue(Material mat, bool usedGrabPass){
+            bool usesGrabPass = UsesGrabPass(mat);
+            if (usesGrabPass == usedGrabPass || mat.GetInt("_BlendMode") != 0)
+                return;
+            int offset = 2501 - GetBaseQueue(0);
+            if (usesGrabPass ? mat.renderQueue >= 2501 : mat.GetInt("_QueueOffset") != offset)
+                return;
+            Undo.RecordObject(mat, "Grab Pass Render Queue");
+            mat.SetInt("_QueueOffset", usesGrabPass ? offset : 0);
+            SetRenderQueue(mat);
         }
 
         public void SyncToBuildTarget(Material mat, bool mobile){
@@ -2813,14 +2836,13 @@ namespace Mochie {
             MGUI.SetTimeSourceKeywords(mat);
         }
 
-        void SetBlendMode(Material mat){
+        void SetBlendMode(Material mat, bool resetZWrite = true){
             int blendMode = mat.GetInt("_BlendMode");
             switch (blendMode){
                 case 0: // Opaque
                     mat.SetOverrideTag("RenderType", "Opaque");
                     mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
                     mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
-                    mat.SetInt("_ZWrite", 1);
                     break;
                 case 1: // Cutout
                 case 2:	// Dithered
@@ -2828,7 +2850,6 @@ namespace Mochie {
                     mat.SetOverrideTag("RenderType", "TransparentCutout");
                     mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
                     mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
-                    mat.SetInt("_ZWrite", 1);
                     break;
                 case 4: // Fade
                     mat.SetOverrideTag("RenderType", "Transparent");
@@ -2839,10 +2860,12 @@ namespace Mochie {
                     mat.SetOverrideTag("RenderType", "Transparent");
                     mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
                     mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                    mat.SetInt("_ZWrite", 0);
                     break;
                 default: break;
             }
+            // Fade keeps its ZWrite
+            if (resetZWrite && blendMode != 4)
+                mat.SetInt("_ZWrite", blendMode == 5 ? 0 : 1);
             SetRenderQueue(mat);
             SetFallback(mat);
         }
@@ -2902,25 +2925,76 @@ namespace Mochie {
             mat.SetFloat("_OutlineStencilCompare", (float)UnityEngine.Rendering.CompareFunction.NotEqual);
         }
 
+        public override void OnClosed(Material mat){
+            base.OnClosed(mat);
+            mat.SetShaderPassEnabled("Always", true);
+        }
+
+        // Unity's Standard has some of Uber's properties with another meaning
+        class UnityValues {
+            int mode;
+            bool isMetallic;
+            bool isSpecular;
+            bool hasEmission;
+            bool hasSpecMap;
+            bool albedoAlphaSmoothness;
+            float glossiness;
+            Color specColor;
+
+            public static UnityValues Read(Material mat, Shader oldShader){
+                if (!MGUI.IsUnityStandard(oldShader))
+                    return null;
+                return new UnityValues {
+                    mode = mat.HasProperty("_Mode") ? mat.GetInt("_Mode") : 0,
+                    isMetallic = MGUI.IsUnityMetallic(oldShader),
+                    isSpecular = MGUI.IsUnitySpecular(oldShader),
+                    hasEmission = mat.IsKeywordEnabled("_EMISSION"),
+                    hasSpecMap = mat.HasProperty("_SpecGlossMap") && mat.GetTexture("_SpecGlossMap"),
+                    albedoAlphaSmoothness = mat.HasProperty("_SmoothnessTextureChannel") && mat.GetInt("_SmoothnessTextureChannel") == 1,
+                    glossiness = mat.HasProperty("_Glossiness") ? mat.GetFloat("_Glossiness") : 0.5f,
+                    specColor = mat.HasProperty("_SpecColor") ? mat.GetColor("_SpecColor") : new Color(0.2f, 0.2f, 0.2f, 1f)
+                };
+            }
+
+            public void Apply(Material mat){
+                mat.SetInt("_BlendMode", mode > 1 ? mode + 2 : mode);
+                if (hasEmission)
+                    mat.SetInt("_EmissionToggle", 1);
+                if (isMetallic)
+                    mat.SetFloat("_Glossiness", 1f - glossiness);
+                if (!isSpecular)
+                    return;
+                mat.SetInt("_PBRWorkflow", hasSpecMap && albedoAlphaSmoothness ? 1 : 2);
+                mat.SetColor("_SpecCol", specColor);
+                if (!hasSpecMap || albedoAlphaSmoothness)
+                    mat.SetFloat("_GlossMapScale", glossiness);
+            }
+        }
+
         public override void AssignNewShaderToMaterial(Material mat, Shader oldShader, Shader newShader) {
             if (oldShader != null && GetGeometryPairName(oldShader.name) == newShader.name){
                 string[] emptyTextures = mat.GetTexturePropertyNames().Where(name => mat.HasProperty(name) && mat.GetTexture(name) == null).ToArray();
-                int zWrite = mat.GetInt("_ZWrite");
                 base.AssignNewShaderToMaterial(mat, oldShader, newShader);
                 foreach (string name in emptyTextures)
                     mat.SetTexture(name, null);
                 ApplyMaterialSettings(mat);
-                SetBlendMode(mat);
-                mat.SetInt("_ZWrite", zWrite);
+                SetBlendMode(mat, false);
                 return;
             }
+            UnityValues unityValues = UnityValues.Read(mat, oldShader);
             if (mat.HasProperty("_Emission"))
                 mat.SetColor("_EmissionColor", mat.GetColor("_Emission"));
             base.AssignNewShaderToMaterial(mat, oldShader, newShader);
+            unityValues?.Apply(mat);
             MGUI.ClearKeywords(mat);
             ApplyMaterialSettings(mat);
             SetBlendMode(mat);
         }
+
+        public override void ValidateMaterial(Material mat) => VariantSetup.Queue(mat, variant => {
+            ApplyMaterialSettings(variant);
+            SetBlendMode(variant, false);
+        });
 
         void ApplyClonePositions(){
 
@@ -2979,11 +3053,14 @@ namespace Mochie {
             _SpecularToggle.floatValue = 1f;
             _Specular.floatValue = 0f;
             _SpecStr.floatValue = 1f;
-            _SpecCol.colorValue = Color.white;
+            // Specular workflows without a map keep their specular color
+            if ((_PBRWorkflow.floatValue != 1 && _PBRWorkflow.floatValue != 2) || _SpecGlossMap.textureValue)
+                _SpecCol.colorValue = Color.white;
             _SharpSpecular.floatValue = 0f;
             _ColorPreservation.floatValue = 0f;
             _ShadowStr.floatValue = 1f;
             _ShadowToggle.floatValue = 1f;
+            _ShadowConditions.floatValue = 1f;
             _ToonRampToggle.floatValue = 1f;
             _ShadowMode.floatValue = 0f;
             _RampWidth0.floatValue = 1f;
@@ -2997,7 +3074,7 @@ namespace Mochie {
             _SpotShadowStr.floatValue = 1f;
             _SpotShadowToon.floatValue = 1f;
             _AttenSmoothing.floatValue = 0f;
-            _ShadowDithering.floatValue = 0f;
+            _DitheredShadows.floatValue = 0f;
             _DirectAO.floatValue = 1f;
             _IndirectAO.floatValue = 0f;
             _LightingBasedIOR.floatValue = 0f;

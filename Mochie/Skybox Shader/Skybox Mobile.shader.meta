@@ -1,0 +1,19 @@
+fileFormatVersion: 2
+guid: 0c8a7b10f7704b2c8f8fc134f081ac34
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures:
+  - _AtmosphereDepth: {fileID: 2800000, guid: e30ec7a5b3f522b4e80ec630cfa6fc1e, type: 3}
+  - _AtmosphereMultiscatter: {fileID: 2800000, guid: b5548de0d07963744871125282406a13,
+      type: 3}
+  - _CloudMap: {fileID: 2800000, guid: 2d6df18a0227cdc4688d704fd68e3a4f, type: 3}
+  - _CloudShapeTex: {fileID: 11700000, guid: dc2d903f283d2fd40a98ca20aa428dd7, type: 3}
+  - _CloudDetailTex: {fileID: 11700000, guid: a38de4005c5e793459d3819a671a28f8, type: 3}
+  - _HighCloudTex: {fileID: 2800000, guid: 2c8e918423de2db4f818e699caf7391f, type: 3}
+  - _MoonTex: {fileID: 2800000, guid: b882ca92ae3f2394b90fb425c3fa3406, type: 3}
+  - _MilkyWayTex: {fileID: 2800000, guid: 0c446a8d2fc1ed24b81ba0d72e972041, type: 3}
+  - _StarMap: {fileID: 2800000, guid: 4f7467882fbf426ca1be7da6ac2ddf44, type: 3}
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

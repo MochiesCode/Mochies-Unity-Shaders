@@ -6,8 +6,8 @@ float _LightDirToggle;
 // Toward the scene's baked sun, w its brightness (luminance of color x intensity) when its own light is baked into the lightmaps,
 // probes and volumes, else 0 (set by the editor)
 float4 _BakedSunDir;
-// Set by a script with the sky's live light (the 2.1 skybox), since probes and volumes keep the baked sky
-float4 _UdonMochieSkyLight;
+// Lightmapped water's light probes like unity_SHAr, w 0 without them (set by the editor, since Unity gives it the ambient probe)
+float4 _WaterSHAr, _WaterSHAg, _WaterSHAb;
 // The Light Volumes include declares their material settings
 static float _LightVolumesActive = 0;
 
@@ -42,8 +42,10 @@ float3 GetSunDir(){
     return dir * rsqrt(max(dot(dir, dir), 0.001));
 }
 
+// Takes a baked sun's own brightness, since the water's probe can be in its shade, and lightmapped water's doesn't hold it
 void SetSunShare(inout WaterLight light){
-    float sunLuma = dot(light.sun, float3(0.2126, 0.7152, 0.0722)) * light.sunLit;
+    bool bakedSun = !HasRealtimeSun() && _BakedSunDir.w > 0;
+    float sunLuma = (bakedSun ? _BakedSunDir.w : dot(light.sun, float3(0.2126, 0.7152, 0.0722))) * light.sunLit;
     float skyLuma = dot(light.sky, float3(0.2126, 0.7152, 0.0722));
     light.sunShare = sunLuma / max(sunLuma + skyLuma, 1e-5);
 }
@@ -65,8 +67,6 @@ WaterLight GetWaterLight(float3 L0, float3 L1r, float3 L1g, float3 L1b){
         light.sun = baked;
         light.sky = max(up - baked * saturate(bakedDir.y), 0);
     }
-    if (_UdonMochieSkyLight.a > 0)
-        light.sky = _UdonMochieSkyLight.rgb;
     light.sunLit = saturate(light.dir.y) * GetSunTransmission(light.dir.y);
     SetSunShare(light);
     sincos(SUN_RADIUS, light.disc.x, light.disc.y);
@@ -77,8 +77,20 @@ WaterLight GetWaterLight(){
     return GetWaterLight(float3(unity_SHAr.w, unity_SHAg.w, unity_SHAb.w), unity_SHAr.xyz, unity_SHAg.xyz, unity_SHAb.xyz);
 }
 
+// The light under the water, from the light probes on lightmapped water too. The caustics keep their share of the sun
+WaterLight GetProbeLight(WaterLight light){
+    [branch]
+    if (_WaterSHAr.w > 0){
+        WaterLight probes = GetWaterLight(float3(_WaterSHAr.w, _WaterSHAg.w, _WaterSHAb.w), _WaterSHAr.xyz, _WaterSHAg.xyz, _WaterSHAb.xyz);
+        light.sun = probes.sun;
+        light.sky = probes.sky;
+    }
+    return light;
+}
+
 // Under the water the light comes in over the viewer, so Light Volumes there take the probes' place, like on the surface
 WaterLight GetViewerLight(WaterLight light, float surfaceHeight){
+    light = GetProbeLight(light);
     #if defined(_LIGHTVOLUMES_ON)
         [branch]
         if (LightVolumesEnabled()){
@@ -142,7 +154,13 @@ float3 SampleMirrorReflection(float4 reflUV, float3 normal, float roughness){
     float mip = perceptualRoughnessToMipmapLevel(roughness * (1.7 - 0.7 * roughness));
     reflUV.xy -= _MirrorNormalOffsetSwizzle == 0 ? normal.xy : _MirrorNormalOffsetSwizzle == 2 ? normal.yz : normal.xz;
     float2 uv = reflUV.xy / (reflUV.w + 1e-8);
-    return unity_StereoEyeIndex == 0 ? MOCHIE_SAMPLE_TEX2D_LOD(_ReflectionTex0, uv, mip * 6).rgb : MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_ReflectionTex1, sampler_ReflectionTex0, uv, mip * 6).rgb;
+    float3 col;
+    [branch]
+    if (unity_StereoEyeIndex == 0)
+        col = MOCHIE_SAMPLE_TEX2D_LOD(_ReflectionTex0, uv, mip * 6).rgb;
+    else
+        col = MOCHIE_SAMPLE_TEX2D_SAMPLER_LOD(_ReflectionTex1, sampler_ReflectionTex0, uv, mip * 6).rgb;
+    return col;
 }
 #endif
 

@@ -19,9 +19,9 @@
 float4 _WetnessMapArea;
 float _WetnessMapOrigin;
 float _WetnessDryingTime;
-float _WaterHeightScale;
+float _WaterHeightScale, _WaterHeightOffset;
 
-// The water's height over a world point, from its rest height. In UV mode the waves run in the object's space
+// The water's height over a world point, from its rest height in the editor. In UV mode the waves run in the object's space
 float GetAreaWaterHeight(float2 xz){
     float2 rest = xz;
     float scale = 1;
@@ -30,7 +30,7 @@ float GetAreaWaterHeight(float2 xz){
         rest = float2(dot(_WaterWorldToObject0, p), dot(_WaterWorldToObject2, p));
         scale = _WaterHeightScale;
     }
-    return GetWaterSurfaceHeight(GetGerstnerWaves(), rest, 0) * scale;
+    return GetWaterSurfaceHeight(GetGerstnerWaves(), rest, 0) * scale + _WaterHeightOffset;
 }
 
 // The editor updates these maps on two clocks: the Scene view's, and Time.time for cameras that scripts render, like the VRChat

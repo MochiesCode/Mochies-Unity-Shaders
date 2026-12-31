@@ -8,9 +8,6 @@ using UnityEngine;
 
 namespace Mochie {
 
-    //
-    //
-    //
     public static class WaterCausticsMaps {
 
         const string Tag = "MochieWaterCaustics";
@@ -66,7 +63,7 @@ namespace Mochie {
                 return false;
             if (kind != KindOf(normalMap))
                 return false;
-            if (!isBuiltIn && (source != normalGuid || hash != GetContentsHash(normalPath)))
+            if (!isBuiltIn && (source != normalGuid || !IsCurrent(hash, normalPath)))
                 return false;
             caustics = AssetDatabase.LoadAssetAtPath<Texture>(path);
             return caustics != null;
@@ -81,7 +78,26 @@ namespace Mochie {
             return $"Assets/{name} Caustics {normalGuid.Substring(0, 8)}.asset";
         }
 
-        static string GetContentsHash(string path) => AssetDatabase.GetAssetDependencyHash(path).ToString();
+        static readonly Dictionary<string, (Hash128 imported, string hash)> contentsHashes = new Dictionary<string, (Hash128 imported, string hash)>();
+
+        // The file and its import settings. Unity's dependency hash also changes with the build target
+        internal static string GetContentsHash(string path){
+            Hash128 imported = AssetDatabase.GetAssetDependencyHash(path);
+            if (contentsHashes.TryGetValue(path, out var known) && known.imported == imported)
+                return known.hash;
+            string file = FileUtil.GetPhysicalPath(path);
+            var hash = new Hash128();
+            foreach (string part in new[] { file, file + ".meta" }){
+                // Git can change the line endings
+                if (File.Exists(part))
+                    hash.Append(Array.FindAll(File.ReadAllBytes(part), b => b != '\r'));
+            }
+            contentsHashes[path] = (imported, hash.ToString());
+            return hash.ToString();
+        }
+
+        // Older bakes hold the dependency hash
+        internal static bool IsCurrent(string hash, string path) => hash == GetContentsHash(path) || hash == AssetDatabase.GetAssetDependencyHash(path).ToString();
 
         static void Queue(Texture normalMap){
             string path = AssetDatabase.GetAssetPath(normalMap);

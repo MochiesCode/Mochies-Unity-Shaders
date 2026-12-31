@@ -89,7 +89,7 @@ namespace Mochie {
         static readonly HashSet<MeshRenderer> unsaved = new HashSet<MeshRenderer>();
 
         // The mesh a made mesh came from and how many pieces its triangles were split into. Any other mesh is its own source
-        static (Mesh source, int subdivision) GetMadeFrom(Mesh mesh){
+        internal static (Mesh source, int subdivision) GetMadeFrom(Mesh mesh){
             if (madeFrom.TryGetValue(mesh, out var known) && known.Item1 != null)
                 return known;
             (Mesh, int) made = (mesh, 1);

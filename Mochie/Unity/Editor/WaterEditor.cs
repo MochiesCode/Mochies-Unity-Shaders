@@ -26,6 +26,12 @@ namespace Mochie {
             MGUI.DoAsyncPreview(materialEditor, r, background);
         }
 
+        public override void OnClosed(Material mat){
+            base.OnClosed(mat);
+            mat.SetShaderPassEnabled("ShadowCaster", true);
+            mat.SetShaderPassEnabled("Always", true);
+        }
+
         public override void AssignNewShaderToMaterial(Material mat, Shader oldShader, Shader newShader){
             base.AssignNewShaderToMaterial(mat, oldShader, newShader);
             WaterGUI.Setup(mat);
@@ -39,12 +45,17 @@ namespace Mochie {
             WaterSettings.Sync(mat);
         }
 
+        static void ApplySettings(Material mat){
+            WaterGUI.SetBlendMode(mat, false);
+            WaterGUI.SetKeywords(mat);
+            WaterSettings.Sync(mat);
+        }
+
+        public override void ValidateMaterial(Material mat) => VariantSetup.Queue(mat, ApplySettings);
+
         public void SyncToBuildTarget(Material mat, bool mobile){
-            if (WaterMobile.Swap(mat, mobile)){
-                WaterGUI.SetBlendMode(mat, false);
-                WaterGUI.SetKeywords(mat);
-                WaterSettings.Sync(mat);
-            }
+            if (WaterMobile.Swap(mat, mobile))
+                ApplySettings(mat);
             else if (WaterMobile.IsMobile(mat))
                 WaterGUI.SetMobileKeywords(mat);
         }

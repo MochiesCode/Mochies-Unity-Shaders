@@ -22,7 +22,7 @@ namespace Mochie {
 
         public static float animSpeed = 10f;
 
-        public static bool DoFoldout(Dictionary<Material, Toggles> foldouts, Material mat, string header, Style style){
+        public static bool DoFoldout(FoldoutStates foldouts, Material mat, string header, Style style){
             Toggles toggles = foldouts[mat];
             int index = toggles.IndexOf(header);
             TabClipboard.BeginTab(toggles, index, mat, groups.Count);
@@ -42,7 +42,7 @@ namespace Mochie {
             return BeginFoldout(toggles, index);
         }
 
-        public static bool DoFoldout(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, MaterialProperty toggleProp, string header, Style style){
+        public static bool DoFoldout(FoldoutStates foldouts, Material mat, MaterialEditor me, MaterialProperty toggleProp, string header, Style style){
             Toggles toggles = foldouts[mat];
             int index = toggles.IndexOf(header);
             TabClipboard.BeginTab(toggles, index, mat, groups.Count);
@@ -66,7 +66,7 @@ namespace Mochie {
         // "Tab/Sub Tab" keys keep sub tabs with the same name apart, and only the last part is drawn
         static string GetLabel(string header) => header.Substring(header.LastIndexOf('/') + 1);
 
-        public static bool DoEmissionFoldout(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, string header){
+        public static bool DoEmissionFoldout(FoldoutStates foldouts, Material mat, MaterialEditor me, string header){
             Toggles toggles = foldouts[mat];
             int index = toggles.IndexOf(header);
             TabClipboard.BeginTab(toggles, index, mat, groups.Count);
@@ -77,7 +77,7 @@ namespace Mochie {
             return BeginFoldout(toggles, index);
         }
 
-        public static void DoFoldout(Dictionary<Material, Toggles> foldouts, Material mat, string header, int buttonCount, Style style){
+        public static void DoFoldout(FoldoutStates foldouts, Material mat, string header, int buttonCount, Style style){
             Toggles toggles = foldouts[mat];
             int index = toggles.IndexOf(header);
             TabClipboard.BeginTab(toggles, index, mat, groups.Count);
@@ -92,7 +92,7 @@ namespace Mochie {
             DoHeaderMenu(toggles, index, mat, header);
         }
 
-        public static void DoFoldout(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, MaterialProperty toggleProp, string header, int buttonCount, Style style){
+        public static void DoFoldout(FoldoutStates foldouts, Material mat, MaterialEditor me, MaterialProperty toggleProp, string header, int buttonCount, Style style){
             Toggles toggles = foldouts[mat];
             int index = toggles.IndexOf(header);
             TabClipboard.BeginTab(toggles, index, mat, groups.Count);
@@ -108,7 +108,7 @@ namespace Mochie {
             DoHeaderMenu(toggles, index, mat, header);
         }
 
-        public static bool BeginFoldout(Dictionary<Material, Toggles> foldouts, Material mat, string header){
+        public static bool BeginFoldout(FoldoutStates foldouts, Material mat, string header){
             Toggles toggles = foldouts[mat];
             return BeginFoldout(toggles, toggles.IndexOf(header));
         }
@@ -397,12 +397,12 @@ namespace Mochie {
             return ToggleFoldout(display, headerRect, -24);
         }
 
-        public static bool DoSmallFoldout(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, string header){
+        public static bool DoSmallFoldout(FoldoutStates foldouts, Material mat, MaterialEditor me, string header){
             foldouts[mat].SetState(header, SmallFoldout(header, foldouts[mat].GetState(header)));
             return foldouts[mat].GetState(header) || TabClipboard.recording;
         }
 
-        public static bool DoSmallFoldoutBold(Dictionary<Material, Toggles> foldouts, Material mat, MaterialEditor me, string header){
+        public static bool DoSmallFoldoutBold(FoldoutStates foldouts, Material mat, MaterialEditor me, string header){
             foldouts[mat].SetState(header, SmallFoldoutBold(header, foldouts[mat].GetState(header)));
             return foldouts[mat].GetState(header) || TabClipboard.recording;
         }

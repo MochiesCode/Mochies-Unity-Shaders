@@ -120,6 +120,16 @@ namespace Mochie {
             return over.width > 0 && over.height > 0 ? over : area;
         }
 
+        // Whether a surface takes its wetness from one of these waters
+        internal static bool IsSurface(Renderer renderer, List<Material> waters){
+            foreach (Material mat in renderer.sharedMaterials){
+                string guid = mat != null ? mat.GetTag(WaterTag, false, "") : "";
+                if (guid != "" && waters.Exists(m => m.HasProperty("_WetnessToggle") && m.GetInt("_WetnessToggle") == 1 && AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(m)) == guid))
+                    return true;
+            }
+            return false;
+        }
+
         static void FitMap(Rect area, int size, out int width, out int height, out Rect fitted){
             float texel = Mathf.Max(area.width, area.height, 0.01f) / size;
             width = Mathf.Max(16, Mathf.CeilToInt(area.width / texel - 0.001f));
@@ -178,6 +188,7 @@ namespace Mochie {
                 crt.SetVector("_WaterWorldToObject0", toObject.GetRow(0));
                 crt.SetVector("_WaterWorldToObject2", toObject.GetRow(2));
                 crt.SetFloat("_WaterHeightScale", water.localToWorldMatrix.m11);
+                crt.SetFloat("_WaterHeightOffset", 0);
                 CopyFromWater(mat, crt);
                 EditorUtility.SetDirty(crt);
                 EditorUtility.SetDirty(map);

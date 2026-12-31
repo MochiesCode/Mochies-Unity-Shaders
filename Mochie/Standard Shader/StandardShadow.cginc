@@ -1,8 +1,6 @@
 #ifndef STANDARD_SHADOW_INCLUDED
 #define STANDARD_SHADOW_INCLUDED
 
-sampler3D _DitherMaskLOD;
-
 float ShadowGetOneMinusReflectivity(v2f i){
 
     float metallicity = _MetallicStrength;
@@ -24,7 +22,8 @@ float ShadowGetOneMinusReflectivity(v2f i){
             metallicity = lerp(metallicity, saturate(blendedMetallic), _DetailMetallicStrength * detailMask);
         #elif defined(_DETAIL_METALLIC_ON)
             float4 detailMetallic = SampleDetailMetallicMap(i.uv0.zw);
-            metallicity = lerp(metallicity, saturate(BlendScalarsAlpha(metallicity, detailMetallic, _DetailMetallicBlend, detailMetallic.a)), _DetailMetallicStrength * detailMask);
+            float blendedMetallic = _DetailMaskMode == 1 ? detailMetallic.r : BlendScalarsAlpha(metallicity, detailMetallic, _DetailMetallicBlend, detailMetallic.a);
+            metallicity = lerp(metallicity, saturate(blendedMetallic), _DetailMetallicStrength * detailMask);
         #endif
     #endif
 
@@ -57,23 +56,22 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     localVertexPos = i.localPos;
     localVertexNormal = i.localNorm;
 
-    float alpha = SampleBaseColor(i.uv0.xy, i.uv4.zw, i.color.a).a;
+    float alpha = SampleBaseColor(i.uv0.xy, i.uv4.zw, i.color.a, i.pos.xy).a;
     #if defined(_ALPHATEST_ON)
         clip(alpha - 0.5);
+    #elif defined(_ALPHADITHER_ON)
+        DitherClip(alpha, i.pos.xy);
     #endif
     #if defined(_ALPHABLEND_ON) || defined(_ALPHAPREMULTIPLY_ON)
         #if defined(_ALPHAPREMULTIPLY_ON)
             float omr = ShadowGetOneMinusReflectivity(i);
             alpha = 1-omr + alpha*omr;
         #endif
-        // Use dither mask for alpha blended shadows, based on pixel position xy
-        // and alpha level. Our dither texture is 4x4x16.
         #if defined(LOD_FADE_CROSSFADE)
             #define _LOD_FADE_ON_ALPHA
             alpha *= unity_LODFade.y;
         #endif
-        float alphaRef = tex3D(_DitherMaskLOD, float3(i.pos.xy*0.25,alpha*0.9375)).a;
-        clip (alphaRef - 0.01);
+        DitherClip(alpha, i.pos.xy);
     #endif
 
     #if defined(LOD_FADE_CROSSFADE)

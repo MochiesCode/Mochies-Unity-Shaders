@@ -22,9 +22,11 @@ namespace Mochie {
             foreach (Type type in TypeCache.GetTypesDerivedFrom<EditorWindow>()){
                 if (type.Name != "ftRenderLightmap")
                     continue;
-                EventInfo finished = type.GetEvent("OnFinishedFullRender", BindingFlags.Public | BindingFlags.Static);
-                if (finished != null && finished.EventHandlerType == typeof(EventHandler))
-                    finished.AddEventHandler(null, new EventHandler((sender, args) => SyncOpenScenes()));
+                foreach (string name in new[] { "OnFinishedFullRender", "OnFinishedProbes" }){
+                    EventInfo finished = type.GetEvent(name, BindingFlags.Public | BindingFlags.Static);
+                    if (finished != null && finished.EventHandlerType == typeof(EventHandler))
+                        finished.AddEventHandler(null, new EventHandler((sender, args) => SyncOpenScenes()));
+                }
                 break;
             }
         }
@@ -33,15 +35,55 @@ namespace Mochie {
             if (!scene.isLoaded)
                 return;
             var waters = new HashSet<Material>();
+            var renderers = new List<MeshRenderer>();
             foreach (GameObject root in scene.GetRootGameObjects()){
                 foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true)){
                     foreach (Material mat in renderer.sharedMaterials){
-                        if (UnderwaterWaterLink.IsWater(mat))
-                            waters.Add(mat);
+                        if (!UnderwaterWaterLink.IsWater(mat))
+                            continue;
+                        waters.Add(mat);
+                        if (renderer is MeshRenderer mesh && !renderers.Contains(mesh))
+                            renderers.Add(mesh);
                     }
                 }
             }
             SetBakedSun(waters);
+            SetProbeLight(renderers);
+        }
+
+        static readonly string[] probeNames = { "_WaterSHAr", "_WaterSHAg", "_WaterSHAb" };
+
+        // Unity gives lightmapped renderers the ambient probe, so their materials keep the light probes they'd get without a lightmap,
+        // averaged over the waters that share one
+        public static void SetProbeLight(IEnumerable<MeshRenderer> waters){
+            bool hasProbes = LightmapSettings.lightProbes != null && LightmapSettings.lightProbes.count > 0;
+            var sums = new Dictionary<Material, (SphericalHarmonicsL2 light, int count)>();
+            foreach (MeshRenderer water in waters){
+                if (water == null)
+                    continue;
+                // 65534 and 65535 stand for no lightmap
+                bool lightmapped = hasProbes && water.lightmapIndex >= 0 && water.lightmapIndex < 65534;
+                SphericalHarmonicsL2 probe = default;
+                if (lightmapped)
+                    LightProbes.GetInterpolatedProbe(water.probeAnchor != null ? water.probeAnchor.position : water.bounds.center, water, out probe);
+                foreach (Material mat in water.sharedMaterials){
+                    if (mat == null || !mat.HasProperty(probeNames[0]) || (EditorUtility.IsPersistent(mat) && !AssetDatabase.IsOpenForEdit(mat)))
+                        continue;
+                    sums.TryGetValue(mat, out var sum);
+                    sums[mat] = lightmapped ? (sum.light + probe, sum.count + 1) : sum;
+                }
+            }
+            foreach (var pair in sums){
+                for (int c = 0; c < 3; c++){
+                    Vector4 sh = Vector4.zero;
+                    if (pair.Value.count > 0){
+                        SphericalHarmonicsL2 light = pair.Value.light * (1f / pair.Value.count);
+                        sh = new Vector4(light[c, 3], light[c, 1], light[c, 2], Mathf.Max(light[c, 0] - light[c, 6], 0.0001f));
+                    }
+                    if ((pair.Key.GetVector(probeNames[c]) - sh).sqrMagnitude >= 1e-10f)
+                        pair.Key.SetVector(probeNames[c], sh);
+                }
+            }
         }
 
         // When the bake holds the sun's own light, the water takes it out of the probes' and volumes' sky, since a realtime light brings that sun too.

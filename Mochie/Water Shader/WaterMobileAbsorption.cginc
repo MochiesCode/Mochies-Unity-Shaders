@@ -16,6 +16,9 @@ struct v2fAbsorption {
     UNITY_FOG_COORDS(3)
     nointerpolation float3 up : TEXCOORD4;
     nointerpolation float3 absorption : TEXCOORD5;
+    #if defined(NETWORK_TIME_INTERPOLATED)
+        nointerpolation float networkTime : TEXCOORD6;
+    #endif
     UNITY_VERTEX_OUTPUT_STEREO
 };
 
@@ -34,16 +37,24 @@ v2fAbsorption vertAbsorption (appdata v){
         o.eyeDepth = o.pos.w;
         o.up = GetSurfaceFrame().xyz;
         o.absorption = GetAbsorptionPerMeter();
+        #if defined(NETWORK_TIME_INTERPOLATED)
+            o.networkTime = GetTime().y;
+        #endif
         UNITY_TRANSFER_FOG(o, o.pos);
     }
     return o;
 }
 
-float4 fragAbsorption (v2fAbsorption i) : SV_Target {
+float4 fragAbsorption (v2fAbsorption i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-    float3 viewDir = normalize(_WorldSpaceCameraPos - i.worldPos);
+    #if defined(NETWORK_TIME_INTERPOLATED)
+        SetNetworkTime(i.networkTime);
+    #endif
+    float3 toCamera = _WorldSpaceCameraPos - i.worldPos;
     float depth = GetWaterMapDepth(i.worldPos.xz);
-    float waterPath = depth / max(-dot(GetWaterViewDir(viewDir, i.up), i.up), 0.05);
+    // The same straight way through the water as the surface pass takes
+    float depthPerDrop = depth / max(dot(toCamera, i.up), 0.001);
+    float waterPath = length(toCamera) * depthPerDrop;
     float3 share = GetWaterAbsorption(i.absorption, waterPath, depth) * lerp(1, GetFogVisibility(waterPath), GetFogAmount());
     // Where the water fades to what's behind it, so does its share
     float fade = _Opacity;
@@ -52,11 +63,10 @@ float4 fragAbsorption (v2fAbsorption i) : SV_Target {
         float2 uv = IsWorldSpace() ? -i.rest.xy * abs(_GlobalTexCoordScaleWorld) : i.rest.zw * abs(_GlobalTexCoordScaleUV);
         fade *= MOCHIE_SAMPLE_TEX2D_SAMPLER(_OpacityMask, absorption_linear_repeat_sampler, TRANSFORM_TEX(uv, _OpacityMask) + _OpacityMaskScroll * (GetTime().y * 0.1)).r;
     }
-    if (_EdgeFadeToggle == 1){
-        float drop = max(dot(_WorldSpaceCameraPos - i.worldPos, i.up), 0.001);
-        fade *= GetEdgeFade(i.eyeDepth * depth / drop);
-    }
-    share = lerp(1, share, fade);
+    if (_EdgeFadeToggle == 1)
+        fade *= GetEdgeFade(i.eyeDepth * depthPerDrop);
+    // From below there's no water between the surface and what's behind it
+    share = isFrontFace ? lerp(1, share, fade) : 1;
     // Unity's fog covers the water's own light, and what's behind already has its own
     UNITY_APPLY_FOG_COLOR(i.fogCoord, share, float4(1, 1, 1, 1));
     return float4(share, 1);

@@ -18,7 +18,7 @@ namespace Mochie {
             top = level + 1;
             foreach (Scene scene in scenes){
                 foreach (GameObject root in scene.GetRootGameObjects()){
-                    foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>()){
+                    foreach (MeshRenderer renderer in WaterMapBaker.FindOn<MeshRenderer>(root)){
                         if (!renderer.enabled || hidden.Contains(renderer) || GameObjectUtility.GetStaticEditorFlags(renderer.gameObject) == 0 || IsIgnored(renderer.gameObject, ignoredLayers))
                             continue;
                         Bounds b = renderer.bounds;
@@ -36,7 +36,7 @@ namespace Mochie {
             var hidden = new HashSet<Renderer>();
             foreach (Scene scene in scenes){
                 foreach (GameObject root in scene.GetRootGameObjects()){
-                    foreach (LODGroup group in root.GetComponentsInChildren<LODGroup>()){
+                    foreach (LODGroup group in WaterMapBaker.FindOn<LODGroup>(root)){
                         LOD[] lods = group.GetLODs();
                         for (int l = 1; l < lods.Length; l++){
                             foreach (Renderer renderer in lods[l].renderers){
@@ -58,7 +58,7 @@ namespace Mochie {
             var terrains = new List<Terrain>();
             foreach (Scene scene in scenes){
                 foreach (GameObject root in scene.GetRootGameObjects()){
-                    foreach (Terrain terrain in root.GetComponentsInChildren<Terrain>()){
+                    foreach (Terrain terrain in WaterMapBaker.FindOn<Terrain>(root)){
                         if (terrain.enabled && terrain.drawHeightmap && terrain.terrainData != null && !IsIgnored(terrain.gameObject, ignoredLayers))
                             terrains.Add(terrain);
                     }

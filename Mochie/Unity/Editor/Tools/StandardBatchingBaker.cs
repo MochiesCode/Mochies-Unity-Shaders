@@ -19,7 +19,8 @@ namespace Mochie {
         const string toggleProperty = "_VertexManipulationToggle";
         const int bakedChannel = 7;
 
-        const int dynamicBatchingMaxVertices = 300;
+        // Unity batches up to 900 vertex attributes, and these shaders use 10 a vertex. The rest is some room
+        const int dynamicBatchingMaxVertices = 112;
 
         public void OnProcessScene(Scene scene, BuildReport report){
             try {

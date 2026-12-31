@@ -1,14 +1,9 @@
 #ifndef STANDARD_VERT_MANIP_INCLUDED
 #define STANDARD_VERT_MANIP_INCLUDED
 
-float3 FlowUV (float2 uv, float2 flowVector, float time, float phase) {
-    float progress = frac(time + phase);
-    float3 uvw;
-    uvw.xy = uv - flowVector * progress;
-    uvw.xy += phase;
-    uvw.xy += (time - progress) * float2(0.1, 0.25);
-    uvw.z = 1 - abs(1 - 2 * progress);
-    return uvw;
+// Without its whole turns, so it never jumps when the time starts over. Mirrored textures repeat every two
+float2 GetWindScroll(float2 speed){
+    return 2 * GetTurns(0.5 * float3(speed, 0), GetTime().y).xy;
 }
 
 float3 GetVertexManipulation(appdata v, inout v2f o, inout float3 worldNormal, inout float3 worldTangent){
@@ -42,20 +37,20 @@ float3 GetVertexManipulation(appdata v, inout v2f o, inout float3 worldNormal, i
         float3 noise2 = 0;
 
         float3 noisePos = worldPos + worldOrigin;
-        float2 noiseUV0 = noisePos.xz * _WindScale0 + GetTime().y * _WindSpeed0;
-        noise0 = MOCHIE_SAMPLE_TEX2D_LOD(_WindNoiseTex, noiseUV0, _WindSmoothness0) * _WindContribution0;
-        noise0 = Remap(noise0, 0, 1, -1, 1);
+        float2 noiseUV0 = noisePos.xz * _WindScale0 + GetWindScroll(_WindSpeed0);
+        noise0 = MOCHIE_SAMPLE_TEX2D_LOD(_WindNoiseTex, noiseUV0, _WindSmoothness0);
+        noise0 = Remap(noise0, 0, 1, -1, 1) * _WindContribution0;
 
         if (_WindLayers > 1){
-            float2 noiseUV1 = noisePos.yz * _WindScale1 + GetTime().y * _WindSpeed1;
-            noise1 = MOCHIE_SAMPLE_TEX2D_LOD(_WindNoiseTex, noiseUV1, _WindSmoothness1) * _WindContribution1;
-            noise1 = Remap(noise1, 0, 1, -1, 1);
+            float2 noiseUV1 = noisePos.yz * _WindScale1 + GetWindScroll(_WindSpeed1);
+            noise1 = MOCHIE_SAMPLE_TEX2D_LOD(_WindNoiseTex, noiseUV1, _WindSmoothness1);
+            noise1 = Remap(noise1, 0, 1, -1, 1) * _WindContribution1;
         }
 
         if (_WindLayers > 2){
-            float2 noiseUV2 = noisePos.xy * _WindScale2 + GetTime().y * _WindSpeed2;
-            noise2 = MOCHIE_SAMPLE_TEX2D_LOD(_WindNoiseTex, noiseUV2, _WindSmoothness2) * _WindContribution2;
-            noise2 = Remap(noise2, 0, 1, -1, 1);
+            float2 noiseUV2 = noisePos.xy * _WindScale2 + GetWindScroll(_WindSpeed2);
+            noise2 = MOCHIE_SAMPLE_TEX2D_LOD(_WindNoiseTex, noiseUV2, _WindSmoothness2);
+            noise2 = Remap(noise2, 0, 1, -1, 1) * _WindContribution2;
         }
 
         float3 noise = (noise0 + noise1 + noise2);

@@ -2,7 +2,7 @@
 
 Shader "Mochie/Water" {
     Properties {
-        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20003
+        [HideInInspector]_MochieMaterialVersion("Material Version", Int) = 20100
 
         // Base
         _Color("Surface Tint", Color) = (1,1,1,1)
@@ -158,6 +158,7 @@ Shader "Mochie/Water" {
         _AdditiveLightVolumeStrength("Additive Light Volume Strength", Float) = 1
         [ToggleUI]_BAKERY_LMSPEC("Lightmap Specular", Int) = 0
         _BakeryLMSpecStrength("Lightmap Specular Strength", Float) = 1
+        _BakeryLMSpecRoughness("Lightmap Specular Roughness", Range(-1,1)) = 0
 
         // Waves
         [ToggleUI]_VertOffsetToggle("Waves", Int) = 0
@@ -240,6 +241,7 @@ Shader "Mochie/Water" {
         // Caustics
         [Toggle(_CAUSTICS_ON)]_CausticsToggle("Caustics", Int) = 1
         _CausticsOpacity("Caustics Strength", Float) = 1
+        _CausticsIndirect("Caustics Indirect Strength", Range(0,1)) = 0
         _CausticsDisp("Caustics Dispersion", Float) = 0.5
         _CausticsSway("Caustics Wave Sway", Range(0,1)) = 1
         _CausticsColor("Caustics Color", Color) = (1,1,1,1)
@@ -284,6 +286,9 @@ Shader "Mochie/Water" {
         [HideInInspector]_StencilWriteMask("Stencil Write Mask", Int) = 255
 
         [HideInInspector]_BakedSunDir("Baked Sun Direction", Vector) = (0,0,0,0)
+        [HideInInspector]_WaterSHAr("Water Probes Red", Vector) = (0,0,0,0)
+        [HideInInspector]_WaterSHAg("Water Probes Green", Vector) = (0,0,0,0)
+        [HideInInspector]_WaterSHAb("Water Probes Blue", Vector) = (0,0,0,0)
         [HideInInspector]_FoamTexCore("Foam Texture Cores", Float) = 0
         [HideInInspector]_FoamTex2Core("Lace Texture Cores", Float) = 0
         // Water map

@@ -10,9 +10,7 @@ void ApplyGeneralFilters(inout float3 albedo, bool lightOnly){
     [branch]
     if (_HDR > 0)
         albedo = lerp(albedo, GetHDR(albedo), _HDR);
-    [branch]
-    if (_ACES > 0)
-        albedo = lerp(albedo, ACES(albedo), _ACES);
+    albedo = Tonemap(albedo, _Tonemapping);
     albedo = lightOnly ? albedo * _Contrast : GetContrast(albedo, _Contrast);
     albedo *= _Brightness;
 }
@@ -59,18 +57,16 @@ void ApplyFiltering(g2f i, masks m, inout float3 albedo, bool lightOnly = false)
 // Albedo
 //------------------------------------
 
-float DitherBits(float2 pos, float alpha){
-    uint2 p = uint2(pos) & 7;
-    uint2 b = ((p & 1) << 4) | ((p & 2) << 1) | ((p & 4) >> 2);
-    return alpha - (((b.x * 3) ^ (b.y * 2)) + 1) / 64.0;
-}
-
 void ApplyCutout(g2f i, inout float4 albedo){
     if (_BlendMode == 1){
-        albedo.a = (albedo.a - _Cutoff) / max(fwidth(albedo.a), 0.0001) + 0.5;
+        float alphaWidth = max(fwidth(albedo.a), 0.0001);
+        if (_SoftenEdgeToggle == 1)
+            albedo.a = SoftenEdge(albedo.a, i.pos.xy, _SoftenEdge, _SoftenEdgeBias);
+        albedo.a = (albedo.a - _Cutoff) / alphaWidth + 0.5;
     }
     else if (_BlendMode == 2){
-        clip(DitherBits(i.pos.xy, albedo.a));
+        DitherClip(albedo.a, i.pos.xy);
+        albedo.a = 1;
     }
 }
 
@@ -130,6 +126,10 @@ float4 GetSpritesheetColor(g2f i,
     rowsColumns = max(rowsColumns, 1);
     float2 scrolledUV = frac(i.rawUV.xy + (GetTime().y * scroll));
     float2 scaledUV = ScaleUV(scrolledUV, pos, scale, rot);
+    // Not from scaledUV, which jumps where the scroll wraps
+    float2 safeScale = abs(scale) > 0.0001 ? scale : 0.0001;
+    float2 dx = Rotate2D(ddx(i.rawUV.xy), rot) / safeScale;
+    float2 dy = Rotate2D(ddy(i.rawUV.xy), rot) / safeScale;
     float4 col = 0;
 
     UNITY_BRANCH
@@ -137,10 +137,10 @@ float4 GetSpritesheetColor(g2f i,
         float2 size = float2(1/rowsColumns.x, 1/rowsColumns.y);
         float2 uv = scaledUV*size;
         uv.y = uv.y + size.y*(rowsColumns.y - 1);
-        col = MOCHIE_SAMPLE_TEX2D_SAMPLER(tex, sampler_MainTex, uv + frame) * spriteColor * brightness * FrameClip(scaledUV, rowsColumns, fco);
+        col = MOCHIE_SAMPLE_TEX2D_SAMPLER_GRAD(tex, sampler_MainTex, uv + frame, dx*size, dy*size) * spriteColor * brightness * FrameClip(scaledUV, rowsColumns, fco);
     }
     else
-        col = MOCHIE_SAMPLE_TEX2DARRAY_SAMPLER(flipbook, ss, float3(scaledUV, frame.x)) * spriteColor * brightness * lerp(1, FrameClip(scrolledUV, 1, 0.99), clipEdge);
+        col = MOCHIE_SAMPLE_TEX2DARRAY_SAMPLER_GRAD(flipbook, ss, float3(scaledUV, frame.x), dx, dy) * spriteColor * brightness * lerp(1, FrameClip(scrolledUV, 1, 0.99), clipEdge);
 
     return col;
 }
@@ -155,12 +155,17 @@ void ApplySpritesheetBlending(g2f i, inout float4 col, float4 gifCol, int blendM
     else if (blendMode >= 2)
         col.rgb = BlendColors(col.rgb, gifCol.rgb, blendMode, gifCol.a);
     if (_UseSpritesheetAlpha == 1){
-        col.a = gifCol.a;
-        #if defined(_ALPHATEST_ON)
-            if (_BlendMode != 2)
-                clip(col.a - _Cutoff);
-        #endif
+        spritesheetAlpha += (1 - saturate(spritesheetAlpha)) * gifCol.a;
+        col.a = spritesheetAlpha;
     }
+}
+
+bool UsesUnlitSpritesheetAlpha(){
+    #if defined(_FLIPBOOK_ON)
+        return _UseSpritesheetAlpha == 1 && ((_EnableSpritesheet == 1 && _UnlitSpritesheet == 1) || (_EnableSpritesheet1 == 1 && _UnlitSpritesheet1 == 1));
+    #else
+        return false;
+    #endif
 }
 
 void ApplySpritesheet0(g2f i, inout float4 col, bool lightOnly = false){
@@ -370,7 +375,7 @@ void ApplyEmission(float4 emiss, float4 emiss2, inout float3 col, float strength
 float GetRim(lighting l, float width){
     float rim = GetFresnel(l.NdotV, width, _RimEdge);
     #if defined(_AUDIOLINK_ON)
-        float pulseValueAL = 1-GetAudioLinkBandHistory(_AudioLinkRimBand, 1-l.VRNdotV, _AudioLinkRemapRimMin, _AudioLinkRemapRimMax);
+        float pulseValueAL = 1-GetAudioLinkBandHistory(_AudioLinkRimBand, 1-l.VRNdotV, _AudioLinkRemapRimPulseMin, _AudioLinkRemapRimPulseMax);
         float pulseRim = pow(max(1-pulseValueAL, 0.0001), (1-_AudioLinkRimPulseWidth) * 10);
         float pulseSharp = min(_AudioLinkRimPulseSharp, 0.499);
         pulseRim = smoothstep(pulseSharp, 1-pulseSharp, pulseRim);
@@ -426,8 +431,7 @@ float3 GetMetallicWorkflow(g2f i, lighting l, masks m, float3 albedo){
     specularTint = lerp(unity_ColorSpaceDielectricSpec.rgb, albedo, metallic);
     omr = unity_ColorSpaceDielectricSpec.a - metallic * unity_ColorSpaceDielectricSpec.a;
     #if defined(_REFLECTIONS_ON)
-        float reflStr = 1;
-        reflStr = _ReflectionStr*m.reflectionMask;
+        float reflStr = saturate(_ReflectionStr*m.reflectionMask);
         return lerp(albedo, albedo*omr, reflStr);
     #else
         return albedo;
@@ -481,8 +485,7 @@ float3 GetPackedWorkflow(g2f i, lighting l, masks m, float3 albedo){
     omr = unity_ColorSpaceDielectricSpec.a - metallic * unity_ColorSpaceDielectricSpec.a;
     
     #if defined(_REFLECTIONS_ON)
-        float reflStr = 1;
-        reflStr = _ReflectionStr*m.reflectionMask;
+        float reflStr = saturate(_ReflectionStr*m.reflectionMask);
         return lerp(albedo, albedo*omr, reflStr);
     #else
         return albedo;
@@ -646,7 +649,10 @@ float GetOneMinusReflectivity(g2f i){
             metallic = MOCHIE_SAMPLE_TEX2D_SAMPLER(_MetallicGlossMap, sampler_MainTex, i.uv.xy);
         omr = unity_ColorSpaceDielectricSpec.a - metallic * unity_ColorSpaceDielectricSpec.a;
     #elif defined(_SPECULAR_WORKFLOW_ON)
-        float3 specularTint = MOCHIE_SAMPLE_TEX2D_SAMPLER(_SpecGlossMap, sampler_MainTex, i.uv.xy).rgb;
+        float3 specularTint = _SpecCol.rgb;
+        [branch]
+        if (_UseSpecMap == 1)
+            specularTint = MOCHIE_SAMPLE_TEX2D_SAMPLER(_SpecGlossMap, sampler_MainTex, i.uv.xy).rgb;
         omr = 1-max(max(specularTint.r, specularTint.g), specularTint.b);
     #elif defined(_PACKED_WORKFLOW_ON)
         float4 packedTex = MOCHIE_SAMPLE_TEX2D_SAMPLER(_PackedMap, sampler_MainTex, i.uv.xy);

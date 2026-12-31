@@ -165,6 +165,14 @@ float3 ShadeSHSubsurface(float3 normal){
 }
 #endif
 
+float3 ClampAdditiveLight(float3 lightCol){
+    #if defined(_SHADING_ON)
+        return lerp(lightCol, saturate(lightCol), _ClampAdditive);
+    #else
+        return saturate(lightCol);
+    #endif
+}
+
 void GetVertexLightData(g2f i, masks m, inout lighting l){
 
     // Attenuation
@@ -183,7 +191,11 @@ void GetVertexLightData(g2f i, masks m, inout lighting l){
     float4 atten1 = saturate(1 - (lengthSq * unity_4LightAtten0 / 25));
     float4 atten = min(atten0, atten1 * atten1);
 
-    float4 NdotL = (toLightX * l.normal.x + toLightY * l.normal.y + toLightZ * l.normal.z) * corr;
+    float4 NdotL = (toLightX * l.normalDir.x + toLightY * l.normalDir.y + toLightZ * l.normalDir.z) * corr;
+    float3 lightCol[4];
+    [unroll]
+    for (int c = 0; c < 4; c++)
+        lightCol[c] = ClampAdditiveLight(SaturateLight(unity_LightColor[c].rgb));
     float3 shading[4] = { atten.xxx, atten.yyy, atten.zzz, atten.www };
     #if defined(_SUBSURFACE_ON)
         float4 wrapNdotL = (NdotL + subsurfaceWrap) / ((1 + subsurfaceWrap) * (1 + subsurfaceWrap));
@@ -192,14 +204,15 @@ void GetVertexLightData(g2f i, masks m, inout lighting l){
 
     #if defined(_SHADING_ON)
     UNITY_BRANCH
-    if (ToonRampOn()){
+    if (ToonRampOn(true)){
         float detailShadow = MOCHIE_SAMPLE_TEX2D_SAMPLER(_DetailShadowMap, sampler_MainTex, i.rawUV).r;
         float rampStr = _ShadowStr * m.shadowMask;
+        float rampPos = saturate(_RampPos);
         [unroll]
         for (int k = 0; k < 4; k++){
-            float3 ramp = GetToonRamp(NdotL[k] * detailShadow, _RampPos);
+            float3 ramp = GetToonRamp(NdotL[k] * detailShadow, rampPos);
             #if defined(_SUBSURFACE_ON)
-                float3 wrapRamp = GetToonRamp(wrapNdotL[k] * detailShadow, _RampPos);
+                float3 wrapRamp = GetToonRamp(wrapNdotL[k] * detailShadow, rampPos);
                 scattered[k] = max(wrapRamp - ramp, 0) * rampStr * atten[k];
                 ramp = min(wrapRamp, ramp);
             #endif
@@ -211,27 +224,21 @@ void GetVertexLightData(g2f i, masks m, inout lighting l){
     #endif
 
     // Color
-    float3 light0 = shading[0] * unity_LightColor[0].rgb;
-    float3 light1 = shading[1] * unity_LightColor[1].rgb;
-    float3 light2 = shading[2] * unity_LightColor[2].rgb;
-    float3 light3 = shading[3] * unity_LightColor[3].rgb;
-    l.vLightCol = SaturateLight(light0 + light1 + light2 + light3);
+    l.vLightCol = shading[0] * lightCol[0] + shading[1] * lightCol[1] + shading[2] * lightCol[2] + shading[3] * lightCol[3];
     #if defined(_SUBSURFACE_ON)
-        float3 scatteredCol = scattered[0] * unity_LightColor[0].rgb + scattered[1] * unity_LightColor[1].rgb
-                            + scattered[2] * unity_LightColor[2].rgb + scattered[3] * unity_LightColor[3].rgb;
-        l.vLightCol += SaturateLight(scatteredCol) * subsurfaceWrapTint;
+        float3 scatteredCol = scattered[0] * lightCol[0] + scattered[1] * lightCol[1] + scattered[2] * lightCol[2] + scattered[3] * lightCol[3];
+        l.vLightCol += scatteredCol * subsurfaceWrapTint;
 
         float4 VdotL = (toLightX * l.viewDir.x + toLightY * l.viewDir.y + toLightZ * l.viewDir.z) * corr;
         float4 back = saturate((subsurfaceBackWrap - NdotL) / ((1 + subsurfaceBackWrap) * (1 + subsurfaceBackWrap)));
-        float4 forward = pow(saturate(-VdotL - _ScatterDist * dot(l.viewDir, l.normal)), max(_ScatterPow, 0.01)) / UNITY_PI;
+        float4 forward = pow(saturate(-VdotL - _ScatterDist * dot(l.viewDir, l.normalDir)), max(_ScatterPow, 0.01)) / UNITY_PI;
         float4 through = atten * lerp(back, forward, _ScatterDirectionality);
-        subsurfaceTransmitted += SaturateLight(through.x * unity_LightColor[0].rgb + through.y * unity_LightColor[1].rgb
-                                + through.z * unity_LightColor[2].rgb + through.w * unity_LightColor[3].rgb) * _VLightCont;
+        subsurfaceTransmitted += (through.x * lightCol[0] + through.y * lightCol[1] + through.z * lightCol[2] + through.w * lightCol[3]) * _VLightCont;
     #endif
 
     l.vLightCol *= _VLightCont;
 
-    float4 weight = atten * float4(Average(unity_LightColor[0].rgb), Average(unity_LightColor[1].rgb), Average(unity_LightColor[2].rgb), Average(unity_LightColor[3].rgb)) * corr;
+    float4 weight = atten * float4(Average(lightCol[0]), Average(lightCol[1]), Average(lightCol[2]), Average(lightCol[3])) * corr;
     l.vLightDir = float3(dot(toLightX, weight), dot(toLightY, weight), dot(toLightZ, weight));
 }
 
@@ -287,14 +294,18 @@ float3 GetLightDir(g2f i, lighting l) {
 }
 
 void GetLightColor(g2f i, inout lighting l, masks m){
-    float3 lightCol = SaturateLight(_LightColor0.rgb);
+    float3 mainCol = _LightColor0.rgb;
+    #if FORWARD_PASS
+        mainCol = LimitToLightVolumes(mainCol);
+    #endif
+    float3 lightCol = SaturateLight(mainCol);
     #if FORWARD_PASS
         float3 probeCol = SaturateLight(float3(probeSHAr.w, probeSHAg.w, probeSHAb.w));
         #if defined(_SHADING_ON)
             [branch]
             if (_LightingModel == 1){
                 float3 openLitSH = GetOpenLitSHColor();
-                l.directCol = clamp(SaturateLight(openLitSH + _LightColor0.rgb), _MinBrightness, _MaxBrightness);
+                l.directCol = clamp(SaturateLight(openLitSH + mainCol), _MinBrightness, _MaxBrightness);
                 l.shadeCol = clamp(SaturateLight(openLitSH), _MinBrightness, _MaxBrightness);
                 float3 ambient = max(float3(probeSHAr.w, probeSHAg.w, probeSHAb.w), 0);
                 #ifdef UNITY_COLORSPACE_GAMMA
@@ -359,10 +370,10 @@ void GetLightColor(g2f i, inout lighting l, masks m){
         l.indirectCol *= lerp(1, l.ao, _IndirectAO);
     #else
         #if defined(_SHADING_ON)
-            l.directCol = lerp(lightCol, saturate(lightCol), _ClampAdditive) * _AddCont;
+            l.directCol = ClampAdditiveLight(lightCol) * _AddCont;
             l.directCol *= lerp(1, l.ao, _DirectAO);
         #else
-            l.directCol = saturate(lightCol);
+            l.directCol = ClampAdditiveLight(lightCol);
         #endif
     #endif
 }
@@ -373,7 +384,8 @@ lighting GetLighting(g2f i, masks m, float3 atten, bool frontFace){
     l.rtShadow = atten.x;
 
     #if FORWARD_PASS
-        l.lightEnv = any(_WorldSpaceLightPos0.xyz);
+        // Worlds use nearly black lights to turn on the depth texture, and those shouldn't cast a visible shadow
+        l.lightEnv = any(_WorldSpaceLightPos0.xyz) && any(_LightColor0.rgb > 0.01);
     #elif ADDITIVE_PASS
         l.lightEnv = true;
     #endif

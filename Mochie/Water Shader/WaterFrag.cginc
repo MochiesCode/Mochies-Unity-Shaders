@@ -10,6 +10,11 @@ float2 GetFlowUV(v2f i){
     return IsWorldSpace() ? GetTextureUV(i) : i.uvExtra.xy * abs(_GlobalTexCoordScaleUV);
 }
 
+// Visualize Flow Map
+float3 SampleFlowMap(v2f i){
+    return MOCHIE_SAMPLE_TEX2D_SAMPLER(_FlowMap, sampler_NormalMap0, GetFlowUV(i) * _FlowMapScale).rgb;
+}
+
 // The water's own surface. A map is only read when one is assigned: Unity's default textures are 4 texels wide
 struct SurfaceMaterial {
     float3 baseColor;
@@ -51,6 +56,15 @@ float3 GetFresnel(float cosTheta, float roughness, float3 f0){
     float3 grazing = max(saturate(1.02 - roughness), f0);
     float t = 1 - saturate(cosTheta);
     return lerp(f0, grazing, t * t * t * t * t);
+}
+
+// The world around the surface, from the reflection probes or the cubemap
+float3 SampleSurroundings(float3 worldPos, float3 dir, float roughness){
+    #if defined(_REFLECTIONS_MANUAL_ON)
+        return SampleReflectionCubemap(dir, roughness);
+    #else
+        return SampleReflectionProbes(worldPos, dir, roughness);
+    #endif
 }
 
 // A view reflected down into the water meets the surface again, and only that bounce's share goes on up to what the reflection
@@ -109,7 +123,8 @@ WaterPixel GetWaterPixel(v2f i, bool isFrontFace){
     [branch]
     if (IsRainOn())
         p.detail = BlendNormals(p.detail, GetRainNormal(p.uv));
-    p.normal = normalize(-p.detail.x * p.tangent - p.detail.y * p.binormal + p.detail.z * waveNormal);
+    float2 tilt = GetBumpTilt(p.detail.xy);
+    p.normal = normalize(tilt.x * p.tangent + tilt.y * p.binormal + p.detail.z * waveNormal);
     p.m = GetSurfaceMaterial(p.uv, p.detail.xy, p.flowing, p.flow);
     p.f0 = lerp(0.02, p.m.baseColor, p.m.metallic);
     WATER_PRO_PIXEL_DECALS(p, rest)
@@ -202,32 +217,46 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     // water takes the additive volumes on top of the lightmap, like other lightmapped surfaces
     float3 lvL0 = 0, lvL1r = 0, lvL1g = 0, lvL1b = 0;
     float3 lvSpecular = 0;
+    float3 lightmapHighlight = 0;
     float localShare = 0;
     float3 lightmapLight = 0;
     #if defined(LIGHTMAP_ON)
-        // The shore fix reads the water map's grid, which is in world space. In UV mode the rest position is the mesh's own, flat
-        float2 lightmapUV = GetShoreFixLightmapUV(i.lightmapUV, IsWorldSpace() ? i.rest.xy : mul(unity_ObjectToWorld, float4(i.rest.x, 0, i.rest.y, 1)).xz);
-        GetLightmapSH(lightmapUV + detail.xy * (_LightmapDistortion * 0.05), tangent, up, lvL0, lvL1r, lvL1g, lvL1b);
-        #if defined(_LIGHTVOLUMES_ON)
-            [branch]
-            if (LightVolumesEnabled() && _AdditiveLightVolumesToggle == 1){
-                float3 aL0, aL1r, aL1g, aL1b;
-                #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
-                    LightVolumeAdditiveSHSpecular(i.worldPos, aL0, aL1r, aL1g, aL1b, lvSpecular, f0, 1 - m.roughness, normal, viewDir, GetDrawFrame(i).xyz * _LightVolumeBias, 0);
+        float2 lightmapUV = i.lightmapUV;
+        if (WATER_PRO_LIGHTMAPPED){
+            // The shore fix reads the water map's grid, which is in world space. In UV mode the rest position is the mesh's own, flat
+            lightmapUV = GetShoreFixLightmapUV(i.lightmapUV, IsWorldSpace() ? i.rest.xy : mul(unity_ObjectToWorld, float4(i.rest.x, 0, i.rest.y, 1)).xz);
+            GetLightmapSH(lightmapUV + detail.xy * (_LightmapDistortion * 0.05), up, lvL0, lvL1r, lvL1g, lvL1b);
+            #if defined(BAKERY_LMSPEC)
+                // Before the additive volumes come in, which make their own highlight
+                [branch]
+                if (isFrontFace)
+                    lightmapHighlight = GetLightmapHighlight(lvL0, lvL1r, lvL1g, lvL1b, normal, viewDir, specRoughBRDF, f0);
+            #endif
+            #if defined(_LIGHTVOLUMES_ON)
+                [branch]
+                if (LightVolumesEnabled() && _AdditiveLightVolumesToggle == 1){
+                    float3 aL0, aL1r, aL1g, aL1b;
+                    #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
+                        LightVolumeAdditiveSHSpecular(i.worldPos, aL0, aL1r, aL1g, aL1b, lvSpecular, f0, 1 - m.roughness, normal, viewDir, GetDrawFrame(i).xyz * _LightVolumeBias, 0);
+                    #else
+                        LightVolumeAdditiveSH(i.worldPos, aL0, aL1r, aL1g, aL1b, GetDrawFrame(i).xyz * _LightVolumeBias);
+                        [branch]
+                        if (isFrontFace && _LightVolumeSpecularity != 0)
+                            lvSpecular = LightVolumeSpecularDominant(f0, 1 - m.roughness, normal, viewDir, aL0, aL1r, aL1g, aL1b);
+                    #endif
                     lvSpecular *= _AdditiveLightVolumeStrength;
-                #else
-                    LightVolumeAdditiveSH(i.worldPos, aL0, aL1r, aL1g, aL1b, GetDrawFrame(i).xyz * _LightVolumeBias);
-                #endif
-                lvL0 += aL0 * _AdditiveLightVolumeStrength;
-                lvL1r += aL1r * _AdditiveLightVolumeStrength;
-                lvL1g += aL1g * _AdditiveLightVolumeStrength;
-                lvL1b += aL1b * _AdditiveLightVolumeStrength;
-                _LightVolumesActive = 1;
-            }
-        #endif
-        // Specular Occlusion reads the lightmap at the normal with the additive volumes on
-        lightmapLight = max(lvL0 + float3(dot(lvL1r, normal), dot(lvL1g, normal), dot(lvL1b, normal)), 0);
-        localShare = _IndirectStrength;
+                    lvL0 += aL0 * _AdditiveLightVolumeStrength;
+                    lvL1r += aL1r * _AdditiveLightVolumeStrength;
+                    lvL1g += aL1g * _AdditiveLightVolumeStrength;
+                    lvL1b += aL1b * _AdditiveLightVolumeStrength;
+                    _LightVolumesActive = 1;
+                }
+            #endif
+            // Specular Occlusion reads the lightmap at the normal with the additive volumes on
+            lightmapLight = max(lvL0 + float3(dot(lvL1r, normal), dot(lvL1g, normal), dot(lvL1b, normal)), 0);
+            localShare = _IndirectStrength;
+        }
+        else light = GetProbeLight(light);
     #elif defined(_LIGHTVOLUMES_ON)
         [branch]
         if (LightVolumesEnabled()){
@@ -247,8 +276,10 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         #else
             WaterLight localLight = GetWaterLight(lvL0, lvL1r, lvL1g, lvL1b);
         #endif
-        light.sun = lerp(light.sun, localLight.sun, localShare);
-        light.sky = lerp(light.sky, localLight.sky, localShare);
+        // Past 1 the strength brightens the baked light instead of overshooting it
+        float boost = max(localShare, 1);
+        light.sun = lerp(light.sun, localLight.sun, saturate(localShare)) * (HasRealtimeSun() ? 1 : boost);
+        light.sky = lerp(light.sky, localLight.sky, saturate(localShare)) * boost;
         SetSunShare(light);
     }
 
@@ -317,13 +348,13 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         // The water runs from the surface to what's seen, along the view as it's drawn, so what shows far behind a wave or through
         // a crest above the eye takes all the water in between
         float waterPath = distance(seenPos, i.worldPos);
-        float visibility = lerp(1, GetFogVisibility(waterPath), GetFogAmount());
+        float visibility = lerp(1, GetFogVisibility(waterPath), GetSurfaceFogAmount());
         float3 absorption = GetWaterAbsorption(GetDrawAbsorption(i).rgb, waterPath, seenDepth);
-        float3 fogLight = GetFogLight(light, waterViewDir, 1, 1, waterPath) * GetFogAmount();
+        float3 fogLight = GetFogLight(light, waterViewDir, 1, 1, waterPath) * GetSurfaceFogAmount();
         // Subsurface: sunlight glowing through the crests from Threshold's level up, through faces tilted toward the eye
         [branch]
         if (_SubsurfaceToggle == 1 && _SubsurfaceStrength > 0 && light.dir.y > 0){
-            float crestHeight = max(GetWaveHeight(GetDrawWaves(i)) * (IsWorldSpace() ? 1 : abs(unity_ObjectToWorld._m11)), 0.0001);
+            float crestHeight = max(GetWorldWaveHeight(GetDrawWaves(i)), 0.0001);
             float crest = smoothstep(-crestHeight * (1 - _SubsurfaceThreshold), crestHeight * _SubsurfaceThreshold, p.crest);
             float3 viewIn = GetWaterViewDir(viewDir, normal);
             const float g = 0.5;
@@ -341,7 +372,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         float reflOcclusion = 1, highlightOcclusion = 1;
         #if defined(LIGHTMAP_ON)
             [branch]
-            if (_SpecularOcclusionToggle == 1)
+            if (_SpecularOcclusionToggle == 1 && WATER_PRO_LIGHTMAPPED)
                 GetSpecularOcclusion(lightmapLight, lightmapUV, reflOcclusion, highlightOcclusion);
         #elif defined(WATER_SCREEN_SHADOWS) && defined(_OPAQUE_MODE_ON)
             [branch]
@@ -350,7 +381,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         #endif
         float3 sun = GetSunHighlight(light, normal, viewDir, specRoughBRDF, f0) * highlightOcclusion;
         #if defined(LIGHTMAP_ON) && defined(BAKERY_LMSPEC)
-            sun += GetLightmapHighlight(lvL0, lvL1r, lvL1g, lvL1b, normal, viewDir, specRoughBRDF, f0) * (reflOcclusion * _BakeryLMSpecStrength);
+            sun += lightmapHighlight * (reflOcclusion * _BakeryLMSpecStrength);
         #endif
         float3 reflection = 0;
         [branch]
@@ -367,12 +398,12 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
                 // The rays bounce off the flat surface first (reflDir), so ripples facing away don't trace into the floor
                 [branch]
                 if ((_VRSSR == 1 || IsNotVR()) && _SSRStrength > 0 && _DepthEffectsToggle == 1){
-                    float4 ssr = GetSSR(i.worldPos, reflDir, normal, m.roughness, 1, 0, i.pos.xy, _SSRSteps, _EdgeFadeSSR);
+                    float4 ssr = GetSSR(i.worldPos, reflDir, normal, m.roughness, i.pos.xy, _SSRSteps, _EdgeFadeSSR);
                     ssr.a *= smoothstep(0.7, 1, 1 - foam.cover);
                     if (_EdgeFadeSSR == 0)
                         ssr.a = ssr.a > 0 ? 1 : 0;
-                    reflection = lerp(reflection, ssr.rgb * _SSRStrength, ssr.a * saturate(_SSRStrength));
-                    sun *= 1 - ssr.a;
+                    reflection = lerp(reflection, ssr.rgb * max(1, _SSRStrength), ssr.a * saturate(_SSRStrength));
+                    sun *= 1 - ssr.a * saturate(_SSRStrength);
                 }
             #endif
             reflection *= _ReflTint.rgb;
@@ -380,7 +411,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         #if defined(_LIGHTVOLUMES_ON)
             [branch]
             if (_LightVolumesActive == 1 && _LightVolumeSpecularity != 0){
-                #if defined(_LIGHTVOLUMES_PERLIGHT_ON)
+                #if defined(_LIGHTVOLUMES_PERLIGHT_ON) || defined(LIGHTMAP_ON)
                     sun += lvSpecular * _LightVolumeSpecularityStrength;
                 #else
                     sun += LightVolumeSpecularDominant(f0, 1 - m.roughness, normal, viewDir, lvL0, lvL1r, lvL1g, lvL1b) * _LightVolumeSpecularityStrength;
@@ -417,7 +448,8 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         [branch]
         if (_SnellsWindow == 1){
             // A steeper copy of the ripples pokes holes in the mirror, as today
-            float3 rippleNormal = -normalize(normal - 2 * (detail.x * tangent + detail.y * binormal));
+            float2 tilt = GetBumpTilt(detail.xy);
+            float3 rippleNormal = -normalize(normal + 2 * (tilt.x * tangent + tilt.y * binormal));
             float windowSoftness = 0.03 + fwidth(GetSnellsWindowSinT2(viewDir, n));
             float rippleSoftness = 0.03 + fwidth(GetSnellsWindowSinT2(viewDir, rippleNormal));
             float3 windowDir, rippleDir;
@@ -430,11 +462,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 
             // Inside the window: the probe, or the grab where the bent view leaves the screen
             float windowRoughness = lerp(m.roughness, max(m.roughness, 0.6), windowBlur);
-            #if defined(_REFLECTIONS_MANUAL_ON)
-                float3 window = SampleReflectionCubemap(windowDir, windowRoughness);
-            #else
-                float3 window = SampleReflectionProbes(i.worldPos, windowDir, windowRoughness);
-            #endif
+            float3 window = SampleSurroundings(i.worldPos, windowDir, windowRoughness);
             #if defined(WATER_SCREEN_READS)
                 float4 windowGrabPos = MOCHIE_GRAB_SCREEN_POS(UnityWorldToClipPos(i.worldPos + windowDir * 1000));
                 float2 windowUV = windowGrabPos.xy / max(windowGrabPos.w, 0.00001);
@@ -468,6 +496,10 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         else {
             #if defined(WATER_SCREEN_READS)
                 col = MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_GrabTexture, baseUV).rgb * m.baseColor;
+            #elif defined(_OPAQUE_MODE_ON)
+                col = SampleSurroundings(i.worldPos, -viewDir, m.roughness) * m.baseColor;
+            #else
+                throughShare = m.baseColor * (1 - foam.cover);
             #endif
         }
         col *= 1 - foam.cover;
@@ -475,7 +507,8 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 
     [branch]
     if (foam.cover > 0){
-        float3 foamNormal = normalize(-foam.normal.x * tangent - foam.normal.y * binormal + foam.normal.z * normal);
+        float2 foamTilt = GetBumpTilt(foam.normal.xy);
+        float3 foamNormal = normalize(foamTilt.x * tangent + foamTilt.y * binormal + foam.normal.z * normal);
         foamNormal = isFrontFace ? foamNormal : -foamNormal;
         float3 foamLocal = lvL0 + float3(dot(lvL1r, foamNormal), dot(lvL1g, foamNormal), dot(lvL1b, foamNormal));
         float3 foamLight = GetFoamLight(light, foamNormal, 1, 1, float4(foamLocal, localShare)) + areaDiffuse;
@@ -493,12 +526,14 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     WATER_PRO_DECAL_LIGHT(col, throughShare, p, GetDrawFrame(i).w, isFrontFace, light, viewDir, 1, 1, lvL0, lvL1r, lvL1g, lvL1b, localShare)
 
     // From inside the water, the water between the camera and the surface, in the light over the viewer like the underwater pass
+    UnderwaterView view = (UnderwaterView)0;
+    view.transmittance = 1;
     [branch]
     if (!isFrontFace && IsUnderwaterOn()){
         float viewDist = distance(_WorldSpaceCameraPos, i.worldPos);
         WaterLight viewLight = GetViewerLight(GetDrawLight(i), i.vertexValues.y);
         float3 viewShafts = GetUnderwaterShafts(_WorldSpaceCameraPos, -viewDir, viewDist, viewLight.dir);
-        UnderwaterView view = GetUnderwaterView(viewLight, GetDrawWaves(i), -viewDir, viewDist, i.vertexValues.y - _WorldSpaceCameraPos.y, 0, GetDrawAbsorption(i).rgb, viewShafts, GetWaterLightDir(viewLight.dir, normal));
+        view = GetUnderwaterView(viewLight, GetDrawWaves(i), -viewDir, viewDist, i.vertexValues.y - _WorldSpaceCameraPos.y, 0, GetDrawAbsorption(i).rgb, viewShafts, GetWaterLightDir(viewLight.dir, normal));
         col = col * view.transmittance + view.light;
     }
 
@@ -512,6 +547,11 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
         if (airFog){
             UNITY_APPLY_FOG(i.fogCoord, col);
         }
+        #if !defined(WATER_MOBILE)
+            [branch]
+            if (_VisualizeFlowmap == 1)
+                col = SampleFlowMap(i);
+        #endif
         return float4(col, 1);
     #elif defined(WATER_MOBILE)
         // Premultiplied: what's behind shows through by the grey average of the surface's share
@@ -525,7 +565,7 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     float3 plain = 0;
     [branch]
     if (fade < 1){
-        plain = MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_GrabTexture, baseUV).rgb;
+        plain = MOCHIE_SAMPLE_TEX2D_SCREENSPACE(_GrabTexture, baseUV).rgb * view.transmittance + view.light;
         col = lerp(plain, col, fade);
     }
 
@@ -539,23 +579,35 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     col = (col - seenThrough) * fogFactor + seenThrough + (1 - fogFactor) * unity_FogColor.rgb * (1 - seenShare - (1 - fade));
     [branch]
     if (_VisualizeFlowmap == 1)
-        col = MOCHIE_SAMPLE_TEX2D_SAMPLER(_FlowMap, sampler_NormalMap0, GetFlowUV(i) * _FlowMapScale).rgb;
+        col = SampleFlowMap(i);
     return float4(col, 1);
 }
 
 #if defined(UNITY_PASS_FORWARDADD)
-// True for a whole 2x2 quad when any of its pixels wants it, so gradients inside the branch stay valid
-bool GetQuadAny(bool want){
-    #if defined(WATER_MOBILE)
-        // Coarse derivatives can't see the whole quad, so every quad is built
+#if defined(WATER_MOBILE)
+// Coarse derivatives can't see the whole quad, so the light's reach is widened by a few pixels instead
+bool IsQuadNearLight(float3 worldPos){
+    #if defined(DIRECTIONAL_COOKIE)
         return true;
     #else
-        float any = want ? 1 : 0;
-        any = max(any, abs(ddx_fine(any)));
-        any = max(any, abs(ddy_fine(any)));
-        return any > 0.5;
+        float3 lightCoord = mul(unity_WorldToLight, float4(worldPos, 1)).xyz;
+        float reach = 1 + 2 * (length(ddx(lightCoord)) + length(ddy(lightCoord)));
+        #if defined(WATER_RUNTIME_LIGHT_TYPE)
+            if (!IsLocalLight())
+                return true;
+        #endif
+        return length(lightCoord) < reach;
     #endif
 }
+#else
+// True for a whole 2x2 quad when any of its pixels wants it, so gradients inside the branch stay valid
+bool GetQuadAny(bool want){
+    float any = want ? 1 : 0;
+    any = max(any, abs(ddx_fine(any)));
+    any = max(any, abs(ddy_fine(any)));
+    return any > 0.5;
+}
+#endif
 
 // Extra lights: their highlight on the water and their diffuse light on the foam
 float4 fragAdd (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
@@ -586,29 +638,32 @@ float4 fragAdd (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     bool lit = atten > 0 && shown > 0;
     bool glows = false;
     #if defined(WATER_SCREEN_READS)
-        float3 waterViewDir = 0;
         float2 glowSpan = 0;
         [branch]
         if (isFrontFace && GetFogAmount() > 0){
             float2 baseUV = i.uvGrab.xy / i.uvGrab.w;
             float backEyeDepth = 1.0 / GetInvBackgroundDepth(i, !IsInMirror() ? AlignWithDepthTexel(baseUV) : baseUV);
-            float3 up = GetDrawFrame(i).xyz;
-            float3 seenPos = _WorldSpaceCameraPos + (i.worldPos - _WorldSpaceCameraPos) * (backEyeDepth / i.uvGrab.w);
-            waterViewDir = GetWaterViewDir(viewDir, up);
-            float waterPath = max(dot(i.worldPos - seenPos, up), 0) / max(-dot(waterViewDir, up), 0.05);
-            glowSpan = GetLocalLightSpan(i.worldPos, waterViewDir, waterPath);
+            // Along the view as it's drawn, so the glow sits on the lamp
+            float waterPath = distance(_WorldSpaceCameraPos, i.worldPos) * max(backEyeDepth / i.uvGrab.w - 1, 0);
+            glowSpan = GetLocalLightSpan(i.worldPos, -viewDir, waterPath);
             glows = glowSpan.y > glowSpan.x;
         }
     #endif
+    #if defined(WATER_MOBILE)
+        bool shade = IsQuadNearLight(i.worldPos);
+    #else
+        bool shade = GetQuadAny(lit || glows);
+    #endif
     float3 col = 0;
     [branch]
-    if (GetQuadAny(lit || glows)){
+    if (shade){
         WaterPixel p = GetWaterPixel(i, isFrontFace);
         float3 normal = isFrontFace ? p.normal : -p.normal;
         col = GetSunHighlight(light, normal, viewDir, p.specRoughBRDF, p.f0);
         [branch]
         if (p.foam.cover > 0){
-            float3 foamNormal = normalize(-p.foam.normal.x * p.tangent - p.foam.normal.y * p.binormal + p.foam.normal.z * p.normal);
+            float2 foamTilt = GetBumpTilt(p.foam.normal.xy);
+            float3 foamNormal = normalize(foamTilt.x * p.tangent + foamTilt.y * p.binormal + p.foam.normal.z * p.normal);
             foamNormal = isFrontFace ? foamNormal : -foamNormal;
             float reach = isFrontFace ? saturate(dot(foamNormal, light.dir)) : saturate(dot(foamNormal, light.dir)) + saturate(-dot(foamNormal, light.dir)) * GetFoamTransmission(p.foam.thickness);
             col += p.foam.albedo * light.sun * (reach * p.foam.cover);
@@ -619,7 +674,7 @@ float4 fragAdd (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
             if (glows){
                 float3 fresnel = GetFresnel(saturate(dot(p.normal, viewDir)), p.m.roughness, p.f0) * GetReflectionBounce(reflect(-viewDir, p.normal), p.up);
                 float3 transmitted = (1 - fresnel) * (1 - p.m.metallic) * p.m.baseColor * (1 - p.foam.cover);
-                col += transmitted * _DepthTint.rgb * GetLocalFogLightSpan(i.worldPos, waterViewDir, glowSpan, i.worldPos.y) * GetFogAmount();
+                col += transmitted * _DepthTint.rgb * GetLocalFogLightSpan(i.worldPos, -viewDir, glowSpan, i.worldPos.y) * GetFogAmount();
             }
         #endif
         WATER_PRO_DECAL_ADD_LIGHT(col, p, GetDrawFrame(i).w, isFrontFace, light)

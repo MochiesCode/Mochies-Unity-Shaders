@@ -9,7 +9,16 @@ ParticleUV GetUVs(v2f i, int mode, float4 scaleOffset, float2 speed, float polar
 }
 #endif
 
+#if defined(_FLIPBOOK_BLENDING)
+v2f GetNextFrame(v2f i){
+    i.uv0.xy = i.uv0.zw;
+    return i;
+}
+#endif
+
 float GetAudioLinkBand(audioLinkData al, int band, float remapMin, float remapMax){
+    if (!al.textureExists)
+        return 1;
     float4 bands = float4(al.bass, al.lowMid, al.upperMid, al.treble);
     return Remap(bands[band], _AudioLinkRemapMin, _AudioLinkRemapMax, remapMin, remapMax);
 }
@@ -57,7 +66,8 @@ void ApplyDistortion(inout v2f i, inout ParticleUV uv, float alpha, audioLinkDat
     ParticleUV normalMapUV = GetUVs(i, _NormalMapUVMode, _NormalMap_ST, _NormalMapSpeed, _NormalMapPolarRadius, _NormalMapPolarRotation, _NormalMapPolarSpeed);
     float4 normalMap = SampleParticleTex(_NormalMap, normalMapUV);
     #if defined(_FLIPBOOK_BLENDING)
-        float4 normalMap2 = tex2D(_NormalMap, i.uv0.zw);
+        normalMapUV = GetUVs(GetNextFrame(i), _NormalMapUVMode, _NormalMap_ST, _NormalMapSpeed, _NormalMapPolarRadius, _NormalMapPolarRotation, _NormalMapPolarSpeed);
+        float4 normalMap2 = SampleParticleTex(_NormalMap, normalMapUV);
         normalMap = lerp(normalMap, normalMap2, i.animBlend.x);
     #endif
     float3 normal = UnpackNormal(normalMap);
@@ -148,7 +158,8 @@ float4 GetAlpha(v2f i){
     ParticleUV alphaMaskUV = GetUVs(i, _AlphaMaskUVMode, _AlphaMask_ST, _AlphaMaskSpeed, _AlphaMaskPolarRadius, _AlphaMaskPolarRotation, _AlphaMaskPolarSpeed);
     float alpha = SampleParticleTex(_AlphaMask, alphaMaskUV)[_AlphaMaskChannel];
     #if defined(_FLIPBOOK_BLENDING)
-        float alphaBlend = tex2D(_AlphaMask, i.uv0.zw)[_AlphaMaskChannel];
+        alphaMaskUV = GetUVs(GetNextFrame(i), _AlphaMaskUVMode, _AlphaMask_ST, _AlphaMaskSpeed, _AlphaMaskPolarRadius, _AlphaMaskPolarRotation, _AlphaMaskPolarSpeed);
+        float alphaBlend = SampleParticleTex(_AlphaMask, alphaMaskUV)[_AlphaMaskChannel];
         alpha = lerp(alpha, alphaBlend, i.animBlend.x);
     #endif
     return alpha;
@@ -171,6 +182,9 @@ float4 ApplyLayeredTex(v2f i, float4 texCol){
 float4 GetBaseColor(inout v2f i, audioLinkData al, float alpha){
 
     ParticleUV mainTexUV = GetUVs(i, _MainTexUVMode, _MainTex_ST, _MainTexSpeed, _MainTexPolarRadius, _MainTexPolarRotation, _MainTexPolarSpeed);
+    #if defined(_FLIPBOOK_BLENDING)
+        ParticleUV nextFrameUV = GetUVs(GetNextFrame(i), _MainTexUVMode, _MainTex_ST, _MainTexSpeed, _MainTexPolarRadius, _MainTexPolarRotation, _MainTexPolarSpeed);
+    #endif
     float4 baseCol = SampleParticleTex(_MainTex, mainTexUV);
     if (_AlphaSource == 1)
         baseCol.a = alpha;
@@ -184,7 +198,10 @@ float4 GetBaseColor(inout v2f i, audioLinkData al, float alpha){
     #endif
 
     #if defined(_FLIPBOOK_BLENDING)
-        float4 blendedTex = tex2D(_MainTex, i.uv0.zw);
+        #if defined(_DISTORTION_UV_ON)
+            nextFrameUV.uv += offset.xy;
+        #endif
+        float4 blendedTex = SampleParticleTex(_MainTex, nextFrameUV);
         baseCol = lerp(baseCol, blendedTex, i.animBlend.x);
         if (_AlphaSource == 1)
             baseCol.a = alpha;
@@ -246,7 +263,8 @@ float3 GetNormal(v2f i, float3x3 tbn){
     ParticleUV normalMapLightingUV = GetUVs(i, _NormalMapLightingUVMode, _NormalMapLighting_ST, _NormalMapLightingSpeed, _NormalMapLightingPolarRadius, _NormalMapLightingPolarRotation, _NormalMapLightingPolarSpeed);
     float3 normalMap = UnpackScaleNormal(SampleParticleTex(_NormalMapLighting, normalMapLightingUV), _NormalMapLightingScale);
     #if defined(_FLIPBOOK_BLENDING)
-        float3 blendedTex = UnpackScaleNormal(tex2D(_NormalMapLighting, i.uv0.zw), _NormalMapLightingScale);
+        normalMapLightingUV = GetUVs(GetNextFrame(i), _NormalMapLightingUVMode, _NormalMapLighting_ST, _NormalMapLightingSpeed, _NormalMapLightingPolarRadius, _NormalMapLightingPolarRotation, _NormalMapLightingPolarSpeed);
+        float3 blendedTex = UnpackScaleNormal(SampleParticleTex(_NormalMapLighting, normalMapLightingUV), _NormalMapLightingScale);
         normalMap = lerp(normalMap, blendedTex, i.animBlend.x);
     #endif
     return Unity_SafeNormalize(mul(normalMap, tbn));
@@ -255,7 +273,8 @@ float3 GetNormal(v2f i, float3x3 tbn){
 
 #if defined(_LIGHTING_ON)
 void InitializeInputData(v2f i, inout InputData id, audioLinkData al, float4 albedo){
-    id.normal = normalize(i.normal) * faceSign;
+    id.vNormal = normalize(i.normal) * faceSign;
+    id.normal = id.vNormal;
     #if defined(_NORMALMAP_ON)
         float3x3 tbn = ConstructTBNMatrix(i, id.normal);
         id.normal = GetNormal(i, tbn);
@@ -322,7 +341,7 @@ float4 GetColor(v2f i, float omr, float4 tex){
         blendWeight = coverage;
     #elif defined(_ALPHA_MULX2_ON)
         col.rgb = i.color.rgb * tex.rgb * _Color.rgb * 2;
-        col.a = i.color.a * tex.a;
+        col.a = i.color.a * tex.a * _Color.a;
         coverage = col.a * globalAlpha;
         col = lerp(float4(0.5,0.5,0.5,0.5), col, coverage);
         blendNeutral = 0.5;

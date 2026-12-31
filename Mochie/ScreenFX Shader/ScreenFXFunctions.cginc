@@ -40,6 +40,8 @@ float2 GetFrontFaceUV(float3 raycast){
 #include "../Common/AudioLink.cginc"
 
 float GetAudioLinkBand(audioLinkData ald, float strength, int band, float remapMin, float remapMax){
+    if (!ald.textureExists)
+        return 1;
     float4 bands = float4(ald.bass, ald.lowMid, ald.upperMid, ald.treble);
     float remapped = Remap(bands[band], _AudioLinkMin, _AudioLinkMax, remapMin, remapMax);
     return lerp(1, remapped, strength*_AudioLinkStrength);
@@ -66,6 +68,7 @@ void TransferAudioLink(inout v2f o, audioLinkData ald){
 audioLinkData GetAudioLinkData(v2f i){
     audioLinkData ald = (audioLinkData)0;
     #if defined(_AUDIOLINK_ON)
+        ald.textureExists = AudioLinkIsAvailable();
         ald.bass = i.audioLinkBands.x;
         ald.lowMid = i.audioLinkBands.y;
         ald.upperMid = i.audioLinkBands.z;
@@ -91,6 +94,7 @@ void GetDepth(v2f i, out float3 wPos, out float3 wNorm, out float depth){
 float GetRadius(v2f i, float3 pos, float range, float falloff){
     GetDepth(i, wPos, wNorm, depth);
     float dist = distance(wPos, pos);
+    falloff = falloff == 0 ? 0.001 : falloff;
     dist = smoothstep(range, range - falloff, dist);
     return dist;
 }

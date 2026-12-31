@@ -9,7 +9,7 @@ namespace Mochie {
 
     public class WaterGUI {
 
-        static Dictionary<Material, Toggles> foldouts = new Dictionary<Material, Toggles>();
+        static FoldoutStates foldouts = new FoldoutStates();
         Toggles toggles = new Toggles(new string[] {
                 "Shader Variant",
                 "Base",
@@ -71,7 +71,7 @@ namespace Mochie {
                 { "Ocean", "ocean-" },
         });
 
-        string versionLabel = "v2.1.1";
+        string versionLabel = "v2.2";
 
         // Base
         MaterialProperty _Color = null;
@@ -214,6 +214,7 @@ namespace Mochie {
         MaterialProperty _BicubicSampling = null;
         MaterialProperty _BAKERY_LMSPEC = null;
         MaterialProperty _BakeryLMSpecStrength = null;
+        MaterialProperty _BakeryLMSpecRoughness = null;
         MaterialProperty _LightmapDistortion = null;
         MaterialProperty _GodRaysLightmapThresholdMin = null;
         MaterialProperty _GodRaysLightmapThresholdMax = null;
@@ -296,6 +297,7 @@ namespace Mochie {
         MaterialProperty _AbsorptionToggle = null;
         MaterialProperty _CausticsToggle = null;
         MaterialProperty _CausticsOpacity = null;
+        MaterialProperty _CausticsIndirect = null;
         MaterialProperty _CausticsDisp = null;
         MaterialProperty _CausticsSway = null;
         MaterialProperty _CausticsColor = null;
@@ -330,9 +332,6 @@ namespace Mochie {
         MaterialProperty _StencilRef = null;
 
         const string TANoiseGUID = "c29b465ac9f3944508dfdf1555925ed5";
-        // Their keywords only go on when they're in the project, since the water includes their files
-        static bool areaLitInstalled => Shader.Find("AreaLit/Standard") != null;
-        static bool ltcgiInstalled => Shader.Find("LTCGI/Blur Prefilter") != null;
         static readonly string[,] causticsSlots = {
             { "_NormalMap0", "_NormalMapCaustics0", "_NormalMapCausticsData0" },
             { "_NormalMap1", "_NormalMapCaustics1", "_NormalMapCausticsData1" },
@@ -463,7 +462,8 @@ namespace Mochie {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_NormalMapMode, WaterTips.normalMapModeLabel);
-                            me.ShaderProperty(_DistortionStrength, WaterTips.refractionStrengthLabel);
+                            if (!mobile)
+                                me.ShaderProperty(_DistortionStrength, WaterTips.refractionStrengthLabel);
                         });
                         if (_NormalMapMode.floatValue == 1){
                             MGUI.PropertyGroup(()=>{
@@ -504,7 +504,7 @@ namespace Mochie {
                                     me.ShaderProperty(_ReflTint, WaterTips.tintLabel);
                                 }
                                 me.ShaderProperty(_ReflStrength, WaterTips.strengthLabel);
-                                if (transMode == 2 && _Reflections.floatValue != 2 && _DepthEffectsToggle.floatValue == 1){
+                                if (transMode == 2 && _Reflections.floatValue != 2 && _DepthEffectsToggle.floatValue == 1 && !mobile){
                                     MGUI.ToggleFloat(me, WaterTips.ssrLabel, _SSR, _SSRStrength);
                                     if (_SSR.floatValue > 0){
                                         me.ShaderProperty(_EdgeFadeSSR, WaterTips.ssrEdgeFadeLabel);
@@ -542,19 +542,22 @@ namespace Mochie {
                         MGUI.Space6();
 
                         // Caustics
-                        if (Foldouts.DoFoldout(foldouts, mat, me, _CausticsToggle, "Caustics", Foldouts.Style.ThinToggle)) {
-                            MGUI.PropertyGroupParent(()=>{
-                                MGUI.ToggleGroup(_CausticsToggle.floatValue == 0);
-                                MGUI.PropertyGroup(()=>{
-                                    me.ShaderProperty(_CausticsColor, WaterTips.colorLabel);
-                                    me.ShaderProperty(_CausticsOpacity, WaterTips.strengthLabel);
-                                    me.ShaderProperty(_CausticsDisp, WaterTips.causticsDispersionLabel);
-                                    me.ShaderProperty(_CausticsSway, WaterTips.causticsSwayLabel);
+                        if (!mobile){
+                            if (Foldouts.DoFoldout(foldouts, mat, me, _CausticsToggle, "Caustics", Foldouts.Style.ThinToggle)) {
+                                MGUI.PropertyGroupParent(()=>{
+                                    MGUI.ToggleGroup(_CausticsToggle.floatValue == 0);
+                                    MGUI.PropertyGroup(()=>{
+                                        me.ShaderProperty(_CausticsColor, WaterTips.colorLabel);
+                                        me.ShaderProperty(_CausticsOpacity, WaterTips.strengthLabel);
+                                        me.ShaderProperty(_CausticsIndirect, WaterTips.causticsIndirectLabel);
+                                        me.ShaderProperty(_CausticsDisp, WaterTips.causticsDispersionLabel);
+                                        me.ShaderProperty(_CausticsSway, WaterTips.causticsSwayLabel);
+                                    });
+                                    MGUI.ToggleGroupEnd();
                                 });
-                                MGUI.ToggleGroupEnd();
-                            });
+                            }
+                            Foldouts.EndFoldout();
                         }
-                        Foldouts.EndFoldout();
 
                         // Fog
                         if (Foldouts.DoFoldout(foldouts, mat, me, _FogToggle, "Fog", Foldouts.Style.ThinToggle)) {
@@ -597,7 +600,7 @@ namespace Mochie {
                         Foldouts.EndFoldout();
 
                         // Underwater
-                        if (transMode == 2){
+                        if (transMode == 2 && !mobile){
                             if (Foldouts.DoFoldout(foldouts, mat, me, _UnderwaterToggle, "Underwater", Foldouts.Style.ThinToggle)) {
                                 MGUI.ToggleGroup(_UnderwaterToggle.floatValue == 0);
                                 DoUnderwater();
@@ -622,11 +625,13 @@ namespace Mochie {
                             me.ShaderProperty(_WaveSpeedGlobal, WaterTips.speedLabel);
                             me.ShaderProperty(_WaveDirectionGlobal, WaterTips.directionLabel);
                         });
-                        MGUI.PropertyGroup(()=>{
-                            me.ShaderProperty(_WaveWarpStrength, WaterTips.waveWarpStrengthLabel);
-                            me.ShaderProperty(_WaveWarpScale, WaterTips.warpScaleLabel);
-                            me.ShaderProperty(_WaveWarpSpeed, WaterTips.warpSpeedLabel);
-                        });
+                        if (!mobile){
+                            MGUI.PropertyGroup(()=>{
+                                me.ShaderProperty(_WaveWarpStrength, WaterTips.waveWarpStrengthLabel);
+                                me.ShaderProperty(_WaveWarpScale, WaterTips.warpScaleLabel);
+                                me.ShaderProperty(_WaveWarpSpeed, WaterTips.warpSpeedLabel);
+                            });
+                        }
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_EdgeCalm, WaterTips.edgeCalmLabel);
                             me.TexturePropertySingleLine(WaterTips.waveMaskLabel, _VertexOffsetMask, _VertexOffsetMaskStrength, _VertexOffsetMaskChannel);
@@ -671,12 +676,14 @@ namespace Mochie {
                             MGUI.Vector2Field(_FoamTex2Scale, WaterTips.scaleLabel);
                             me.ShaderProperty(_FoamThreshold2, WaterTips.laceThresholdLabel);
                         });
-                        MGUI.PropertyGroup(()=>{
-                            me.TexturePropertySingleLine(WaterTips.noiseTextureLabel, _FoamNoiseTex);
-                            MGUI.Vector2Field(_FoamNoiseTexScale, WaterTips.scaleLabel);
-                            MGUI.Vector2Field(_FoamNoiseTexScroll, WaterTips.scrollingLabel);
-                            me.ShaderProperty(_FoamNoiseTexStrength, WaterTips.foamNoiseLabel);
-                        });
+                        if (!mobile){
+                            MGUI.PropertyGroup(()=>{
+                                me.TexturePropertySingleLine(WaterTips.noiseTextureLabel, _FoamNoiseTex);
+                                MGUI.Vector2Field(_FoamNoiseTexScale, WaterTips.scaleLabel);
+                                MGUI.Vector2Field(_FoamNoiseTexScroll, WaterTips.scrollingLabel);
+                                me.ShaderProperty(_FoamNoiseTexStrength, WaterTips.foamNoiseLabel);
+                            });
+                        }
                         MGUI.PropertyGroup(()=>{
                             me.ShaderProperty(_FoamSwayStrength, WaterTips.foamSwayStrengthLabel);
                             me.ShaderProperty(_FoamSwayThreshold, WaterTips.foamSwayThresholdLabel);
@@ -745,18 +752,20 @@ namespace Mochie {
                 }
 
                 // Wetness
-                if (Foldouts.DoFoldout(foldouts, mat, me, _WetnessToggle, "Wetness", Foldouts.Style.StandardToggle)) {
-                    MGUI.PropertyGroupParent(()=>{
-                        MGUI.ToggleGroup(_WetnessToggle.floatValue == 0);
-                        MGUI.PropertyGroup(()=>{
-                            DrawMapSize(_WetnessMapSize, WaterTips.wetnessMapSizeLabel);
-                            me.ShaderProperty(_WetnessDryingTime, WaterTips.wetnessDryingTimeLabel);
+                if (!mobile){
+                    if (Foldouts.DoFoldout(foldouts, mat, me, _WetnessToggle, "Wetness", Foldouts.Style.StandardToggle)) {
+                        MGUI.PropertyGroupParent(()=>{
+                            MGUI.ToggleGroup(_WetnessToggle.floatValue == 0);
+                            MGUI.PropertyGroup(()=>{
+                                DrawMapSize(_WetnessMapSize, WaterTips.wetnessMapSizeLabel);
+                                me.ShaderProperty(_WetnessDryingTime, WaterTips.wetnessDryingTimeLabel);
+                            });
+                            MGUI.ToggleGroupEnd();
+                            MGUI.DisplayInfo(WaterTips.wetnessInfo);
                         });
-                        MGUI.ToggleGroupEnd();
-                        MGUI.DisplayInfo(WaterTips.wetnessInfo);
-                    });
+                    }
+                    Foldouts.EndFoldout();
                 }
-                Foldouts.EndFoldout();
 
                 // Flow Mapping
                 if (Foldouts.DoFoldout(foldouts, mat, me, _FlowToggle, "Flow Mapping", Foldouts.Style.StandardToggle)) {
@@ -775,7 +784,8 @@ namespace Mochie {
                             me.ShaderProperty(_FlowSpeed, WaterTips.speedLabel);
                             me.ShaderProperty(_FlowStrength, WaterTips.strengthLabel);
                             me.ShaderProperty(_BlendNoiseSource, WaterTips.blendNoiseSourceLabel);
-                            me.ShaderProperty(_VisualizeFlowmap, WaterTips.visualizeLabel);
+                            if (!mobile)
+                                me.ShaderProperty(_VisualizeFlowmap, WaterTips.visualizeLabel);
                             MGUI.ToggleGroupEnd();
                         });
                         MGUI.PropertyGroup(()=>{
@@ -839,7 +849,7 @@ namespace Mochie {
                     drawOcean?.Invoke(this);
 
                 // AreaLit and LTCGI, when they're in the project
-                if (areaLitInstalled){
+                if (MGUI.AreaLitInstalled && !mobile){
                     if (Foldouts.DoFoldout(foldouts, mat, me, _AreaLitToggle, "AreaLit", Foldouts.Style.StandardToggle)) {
                         MGUI.ToggleGroup(_AreaLitToggle.floatValue == 0);
                         MGUI.PropertyGroupParent(()=>{
@@ -863,7 +873,7 @@ namespace Mochie {
                     }
                     Foldouts.EndFoldout();
                 }
-                if (ltcgiInstalled){
+                if (MGUI.LTCGIInstalled && !mobile){
                     if (Foldouts.DoFoldout(foldouts, mat, me, _LTCGI, "LTCGI", Foldouts.Style.StandardToggle)) {
                         MGUI.ToggleGroup(_LTCGI.floatValue == 0);
                         MGUI.PropertyGroupParent(()=>{
@@ -904,8 +914,11 @@ namespace Mochie {
                             me.ShaderProperty(_IndirectStrength, WaterTips.lightmapStrengthLabel);
                             me.ShaderProperty(_IndirectSaturation, WaterTips.lightmapSaturationLabel);
                             MGUI.ToggleFloat(me, WaterTips.lightmapSpecularLabel, _BAKERY_LMSPEC, _BakeryLMSpecStrength);
+                            if (_BAKERY_LMSPEC.floatValue == 1)
+                                me.ShaderProperty(_BakeryLMSpecRoughness, WaterTips.roughnessModifierLabel);
                             me.ShaderProperty(_FogContribution, WaterTips.fogContributionLabel);
-                            me.ShaderProperty(_BicubicSampling, WaterTips.bicubicLightmapLabel);
+                            if (!mobile)
+                                me.ShaderProperty(_BicubicSampling, WaterTips.bicubicLightmapLabel);
                         });
                     });
                 }
@@ -915,7 +928,8 @@ namespace Mochie {
                 if (Foldouts.DoFoldout(foldouts, mat, "Render Settings", Foldouts.Style.Standard)) {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
-                            _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
+                            if (!_QueueOffset.hasMixedValue)
+                                _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
                             EditorGUI.BeginChangeCheck();
                             me.ShaderProperty(_QueueOffset, WaterTips.queueOffsetLabel);
                             if (EditorGUI.EndChangeCheck()){
@@ -927,7 +941,8 @@ namespace Mochie {
                             me.ShaderProperty(_CullMode, WaterTips.cullingLabel);
                             me.ShaderProperty(_ZWrite, WaterTips.zWriteLabel);
                             me.EnableInstancingField();
-                            me.ShaderProperty(_StencilRef, WaterTips.stencilReferenceLabel);
+                            if (!mobile)
+                                me.ShaderProperty(_StencilRef, WaterTips.stencilReferenceLabel);
                             DrawMapSize(_WaterMapSize, WaterTips.waterMapSizeLabel, waterMapSizeNames, waterMapSizes);
                         });
                     });
@@ -1126,8 +1141,8 @@ namespace Mochie {
             SetKeyword(mat, "_TIME_AUDIOLINK_ON", timeSource == 2);
             SetKeyword(mat, "BAKERY_LMSPEC", mat.GetInt("_BAKERY_LMSPEC") == 1);
             SetKeyword(mat, "_LIGHTVOLUMES_PERLIGHT_ON", mat.GetInt("_LightVolumesToggle") == 1 && mat.GetInt("_LightVolumeSpecularity") == 2);
-            SetKeyword(mat, "LTCGI", mat.GetInt("_LTCGI") == 1 && ltcgiInstalled);
-            SetKeyword(mat, "_AREALIT_ON", mat.GetInt("_AreaLitToggle") == 1 && areaLitInstalled);
+            SetKeyword(mat, "LTCGI", mat.GetInt("_LTCGI") == 1 && MGUI.LTCGIInstalled);
+            SetKeyword(mat, "_AREALIT_ON", mat.GetInt("_AreaLitToggle") == 1 && MGUI.AreaLitInstalled);
             SetKeyword(mat, "_NORMALMAP_FLIPBOOK_ON", mat.GetInt("_NormalMapMode") == 1 && mat.GetTexture("_NormalMapFlipbook") is Texture2DArray);
             SetKeyword(mat, "_VERT_FLIPBOOK_ON", mat.GetInt("_VertOffsetFlipbookToggle") == 1 && mat.GetTexture("_VertOffsetFlipbook") is Texture2DArray);
             SetToggleKeywords(mat);
@@ -1196,6 +1211,9 @@ namespace Mochie {
         // The wave warp's noise, and the baked caustics of the normal maps or the normal map flipbook. A normal map's caustics map
         // that isn't a baked array came from elsewhere, so it stays. bakeNow bakes what's missing right away instead of a moment later
         internal static void SetTextures(Material mat, bool bakeNow = false){
+            // Water Mobile has neither, and keeps the ones it was swapped with
+            if (WaterMobile.IsMobile(mat))
+                return;
             if (mat.HasProperty("_TANoiseTex") && mat.GetTexture("_TANoiseTex") == null)
                 mat.SetTexture("_TANoiseTex", AssetDatabase.LoadAssetAtPath<Texture2D>(AssetDatabase.GUIDToAssetPath(TANoiseGUID)));
             if (mat.GetInt("_CausticsToggle") != 1)

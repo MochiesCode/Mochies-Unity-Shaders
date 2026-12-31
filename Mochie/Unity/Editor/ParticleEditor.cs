@@ -10,9 +10,9 @@ namespace Mochie {
 
     public class ParticleEditor : ShaderGUI, IBuildTargetSyncCallback {
 
-        GUIContent applyStreamsText = new GUIContent("Fix Vertex Streams", "Apply the vertex stream layout to all Particle Systems using this mat");
+        GUIContent applyStreamsText = new GUIContent("Fix Vertex Streams", "Applies the vertex streams this material needs to all Particle Systems that use it.");
 
-        static Dictionary<Material, Toggles> foldouts = new Dictionary<Material, Toggles>();
+        static FoldoutStates foldouts = new FoldoutStates();
         Toggles toggles = new Toggles(new string[] {
                 "Shader Variant",
                 "Base",
@@ -47,7 +47,7 @@ namespace Mochie {
                 { "Emission ", "audio-link" },
         });
 
-        string versionLabel = "v3.4.2";
+        string versionLabel = "v3.4.3";
 
         // Render Settings
         MaterialProperty _BlendMode = null;
@@ -386,8 +386,8 @@ namespace Mochie {
                     if (GUILayout.Button(applyStreamsText, EditorStyles.miniButton)){
                         foreach (ParticleSystemRenderer renderer in m_RenderersUsingThisMaterial){
                             if (renderer != null){
-                                if (renderer != null)
-                                    renderer.SetActiveVertexStreams(streams);
+                                Undo.RecordObject(renderer, "Apply Vertex Streams");
+                                renderer.SetActiveVertexStreams(streams);
                             }
                         }
                     }
@@ -634,12 +634,15 @@ namespace Mochie {
                             MGUI.PropertyGroup(()=>{
                                 me.ShaderProperty(_OutlineColor, Tips.colorLabel);
                                 me.ShaderProperty(_OutlineThickness, Tips.thicknessLabel);
+                                EditorGUI.BeginChangeCheck();
                                 me.ShaderProperty(_OutlineStencilToggle, Tips.stencilModeLabel);
                                 if (EditorGUI.EndChangeCheck()){
                                     if (_OutlineStencilToggle.floatValue == 0)
                                         DoStencilReset();
-                                    else
-                                        ApplyOutlineStencilConfig(mat);
+                                    else {
+                                        foreach (Material target in me.targets)
+                                            ApplyOutlineStencilConfig(target);
+                                    }
                                 }
                             });
                             MGUI.ToggleGroupEnd();
@@ -786,7 +789,8 @@ namespace Mochie {
                 if (Foldouts.DoFoldout(foldouts, mat, "Render Settings", Foldouts.Style.Standard)) {
                     MGUI.PropertyGroupParent(()=>{
                         MGUI.PropertyGroup(()=>{
-                            _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
+                            if (!_QueueOffset.hasMixedValue)
+                                _QueueOffset.floatValue = (int)_QueueOffset.floatValue;
                             me.ShaderProperty(_QueueOffset, Tips.queueOffsetLabel);
                             MGUI.SpaceN1();
                             MGUI.DummyProperty(Tips.renderQueueLabel, mat.renderQueue.ToString());
@@ -1021,11 +1025,19 @@ namespace Mochie {
             _OutlineStencilCompare.floatValue = (float)UnityEngine.Rendering.CompareFunction.Always;
         }
 
+        public override void OnClosed(Material mat){
+            base.OnClosed(mat);
+            mat.SetShaderPassEnabled("ForwardAdd", true);
+            mat.SetShaderPassEnabled("Always", true);
+        }
+
         public override void AssignNewShaderToMaterial(Material mat, Shader oldShader, Shader newShader) {
             base.AssignNewShaderToMaterial(mat, oldShader, newShader);
             MGUI.ClearKeywords(mat);
             ApplyMaterialSettings(mat);
         }
+
+        public override void ValidateMaterial(Material mat) => VariantSetup.Queue(mat, ApplyMaterialSettings);
 
         struct UVSettings {
             public int mode;
@@ -1068,20 +1080,23 @@ namespace Mochie {
         }
 
         void DoPackTextures(MaterialEditor me){
-            Undo.RecordObjects(me.targets, "Pack Textures");
+            Material[] mats = TexturePacker.GetUnpacked(me.targets, "_Workflow");
+            Undo.RecordObjects(mats, "Pack Textures");
             bool allPacked = true;
-            foreach (Material target in me.targets)
+            foreach (Material target in mats)
                 allPacked &= PackPBRTextures(target);
             if (allPacked){
-                _Workflow.floatValue = 1f;
-                _OcclusionChannel.floatValue = 0f;
-                _RoughnessChannel.floatValue = 1f;
-                _MetallicChannel.floatValue = 2f;
-                _PackedMetallicStrength.floatValue = 1f;
-                _PackedRoughnessStrength.floatValue = 1f;
-                _PackedOcclusionStrength.floatValue = 1f;
-                foreach (Material target in me.targets)
+                foreach (Material target in mats){
+                    Undo.RecordObject(target, "Pack Textures");
+                    target.SetInt("_Workflow", 1);
+                    target.SetInt("_OcclusionChannel", 0);
+                    target.SetInt("_RoughnessChannel", 1);
+                    target.SetInt("_MetallicChannel", 2);
+                    target.SetFloat("_PackedMetallicStrength", 1f);
+                    target.SetFloat("_PackedRoughnessStrength", 1f);
+                    target.SetFloat("_PackedOcclusionStrength", 1f);
                     ApplyMaterialSettings(target);
+                }
             }
             GUIUtility.ExitGUI();
         }

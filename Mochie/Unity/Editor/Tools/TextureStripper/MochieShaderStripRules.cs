@@ -28,9 +28,10 @@ namespace Mochie {
     /// </summary>
     public static class MochieShaderStripRules {
 
-        // Default textures hidden from the UI and textures the shader doesn't sample, build copies only
+        // Default textures and baked maps hidden from the UI, and textures the shader doesn't sample, build copies only
         static readonly HashSet<string> BuildOnlyProperties = new HashSet<string>(StringComparer.Ordinal) {
-            "_DFG", "_RainSheet", "_DropletMask", "_NoiseTexSSR", "_TANoiseTex", "_PatchNoiseTex", "_ColorGradingLUT"
+            "_DFG", "_RainSheet", "_DropletMask", "_NoiseTexSSR", "_TANoiseTex", "_PatchNoiseTex", "_ColorGradingLUT",
+            "_WaterMapMoments", "_WaterMapHeights", "_WaterAirlightTable", "_WaterShoreMap", "_AreaField", "_WetnessMap"
         };
 
         static readonly string[] AreaLitTextures = { "_LightMesh", "_LightTex0", "_LightTex1", "_LightTex2", "_LightTex3" };
@@ -60,10 +61,11 @@ namespace Mochie {
         // Features Water Mobile doesn't have, whose textures stay on materials it swaps in for
         static readonly string[] WaterMobileMissingTextures = {
             "_NoiseTexSSR", "_NormalMapCaustics0", "_NormalMapCaustics1", "_NormalMapFlipbookCaustics", "_AreaLitMask", "_LTCGI_mat", "_LTCGI_amp",
-            "_TANoiseTex", "_FoamNoiseTex"
+            "_TANoiseTex", "_FoamNoiseTex", "_WaterMapMoments", "_WaterMapHeights", "_WaterAirlightTable"
         };
+        static readonly string[] WaterShoreTextures = { "_WaterShoreMap", "_AreaField" };
         static readonly string[] WaterDecalTextures = { "_DecalAtlas", "_DecalNormalAtlas", "_DecalScatterMask", "_DecalRecords", "_DecalGrid" };
-        static readonly string[] WaterFFTTextures = {
+        internal static readonly string[] WaterFFTTextures = {
             "_FFTDisplacementMap", "_FFTSlopeMap", "_FFTDisplacementMap1", "_FFTSlopeMap1", "_FFTDisplacementMap2", "_FFTSlopeMap2",
             "_FFTFoamTrailMap", "_FFTFoamTrailMap1", "_FFTFoamTrailMap2"
         };
@@ -195,7 +197,7 @@ namespace Mochie {
                 c.Strip("_EmissionMask", "Standard Mobile doesn't use the emission mask");
 
             // Alpha mask
-            bool opaque = !c.Kw("_ALPHATEST_ON") && !c.Kw("_ALPHABLEND_ON") && !c.Kw("_ALPHAPREMULTIPLY_ON") && c.Int("_BlendMode") == 0;
+            bool opaque = !c.Kw("_ALPHATEST_ON") && !c.Kw("_ALPHADITHER_ON") && !c.Kw("_ALPHABLEND_ON") && !c.Kw("_ALPHAPREMULTIPLY_ON") && c.Int("_BlendMode") == 0;
             if (isMobile)
                 c.Strip("_AlphaMask", "Standard Mobile doesn't use the alpha mask");
             else if (c.IsNot("_AlphaSource", 1))
@@ -210,9 +212,13 @@ namespace Mochie {
                 c.Strip("_PuddleTexture", "Standard Mobile doesn't support puddles");
             else if (c.Is("_PuddleToggle", 0))
                 c.Strip("_PuddleTexture", "Puddles are disabled");
+            else if (c.On("_PARALLAX_ON", parallaxProperty) && c.Is("_PuddleUseHeightMap", 1))
+                c.Strip("_PuddleTexture", "Puddles use the height map");
 
             // Wetness
-            if (c.Off("_WETNESS_ON", c.Int("_WetnessToggle") == 0))
+            if (isMobile)
+                c.Strip("_WetnessMap", "Standard Mobile doesn't have wetness");
+            else if (c.Off("_WETNESS_ON", c.Int("_WetnessToggle") == 0))
                 c.Strip("_WetnessMap", "Wetness is disabled");
 
             // Rain
@@ -564,7 +570,12 @@ namespace Mochie {
 
             // Rain
             int rainMode = c.Int("_RainMode");
-            if (c.Off("_RAIN_ON", c.Int("_RainToggle") == 0)) {
+            bool isMobile = MGUI.IsMobileVersion(c.mat);
+            if (isMobile) {
+                foreach (string property in StandardMobileRainTextures)
+                    c.Strip(property, "Glass Mobile doesn't have rain");
+            }
+            else if (c.Off("_RAIN_ON", c.Int("_RainToggle") == 0)) {
                 c.Strip("_RainMask", "Rain is disabled");
                 c.Strip("_RainSheet", "Rain is disabled");
                 c.Strip("_DropletMask", "Rain is disabled");
@@ -579,7 +590,9 @@ namespace Mochie {
 
             // SSR (matches GlassEditor.SetKeywords)
             bool isTwoPass = c.mat.shader.name.Contains("(Two Pass)");
-            if (c.Off("_SSR_ON", !(c.Int("_SSRToggle") == 1 && c.Int("_BlendMode") == 0 && !isTwoPass)))
+            if (isMobile)
+                c.Strip("_NoiseTexSSR", "Glass Mobile doesn't have screen space reflections");
+            else if (c.Off("_SSR_ON", !(c.Int("_SSRToggle") == 1 && c.Int("_BlendMode") == 0 && !isTwoPass)))
                 c.Strip("_NoiseTexSSR", "SSR is disabled");
 
             StripAreaLit(c, "_AreaLitMask");
@@ -603,11 +616,11 @@ namespace Mochie {
                 return;
             }
 
-            // _FlowMap's sampler is shared by most Water textures, and the water's baked maps are always read, so they're never stripped
+            // The water map is always read, so it's never stripped
 
             if (MGUI.IsWaterMobile(c.mat)) {
                 foreach (string property in WaterMobileMissingTextures)
-                    c.Strip(property, "Water Mobile doesn't have screen space reflections, caustics, AreaLit, LTCGI, wave warp or foam noise");
+                    c.Strip(property, "Water Mobile doesn't use this texture");
                 foreach (string property in AreaLitTextures)
                     c.Strip(property, "Water Mobile doesn't have AreaLit");
             }
@@ -636,13 +649,18 @@ namespace Mochie {
             if (c.Off("_SCREENSPACE_REFLECTIONS_ON", c.Int("_SSR") == 0))
                 c.Strip("_NoiseTexSSR", "SSR is disabled");
 
-            if (c.Is("_FlowToggle", 0))
+            if (c.Is("_FlowToggle", 0)) {
                 c.Strip("_BlendNoise", "Flow is disabled");
+                if (c.Is("_VisualizeFlowmap", 0))
+                    c.Strip("_FlowMap", "Flow is disabled");
+            }
             else if (c.Is("_BlendNoiseSource", 0))
                 c.Strip("_BlendNoise", "Blend noise source is Flowmap Alpha");
 
             if (c.Off("_VERT_FLIPBOOK_ON", c.Int("_VertOffsetFlipbookToggle") == 0))
                 c.Strip("_VertOffsetFlipbook", "Wave flipbook is disabled");
+            if (c.ZeroFloat("_VertexOffsetMaskStrength"))
+                c.Strip("_VertexOffsetMask", "Wave mask strength is zero");
 
             // Foam
             if (c.Is("_FoamToggle", 0)) {
@@ -667,7 +685,11 @@ namespace Mochie {
             StripAreaLit(c, "_AreaLitMask");
             StripLTCGI(c);
 
-            // Mochie Pro's decals and FFT waves, stripped ones keep their baked maps and Custom Render Textures out of the build
+            // Mochie Pro's shoreline, decals and FFT waves, stripped ones keep their baked maps and Custom Render Textures out of the build
+            if (c.mat.HasProperty("_WaterShoreInfo") && c.mat.GetVector("_WaterShoreInfo").x == 0) {
+                foreach (string property in WaterShoreTextures)
+                    c.Strip(property, "Shoreline is disabled");
+            }
             if (c.Off("_DECALS_ON", c.Int("_DecalsToggle") == 0)) {
                 foreach (string property in WaterDecalTextures)
                     c.Strip(property, "Decals are disabled");

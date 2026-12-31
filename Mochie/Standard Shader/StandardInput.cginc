@@ -98,7 +98,7 @@ void ApplyCustomLUT(inout float3 col){
 }
 #undef COLORS
 
-half3 Filtering(half3 col, half hue, half saturation, half brightness, half contrast, half aces, bool isPost){
+half3 Filtering(half3 col, half hue, half saturation, half brightness, half contrast, uint tonemapping, bool isPost){
     #if !defined(STANDARD_MOBILE) || defined(_FILTERING_ON)
         [branch]
         if (_Filtering == 1){
@@ -118,7 +118,9 @@ half3 Filtering(half3 col, half hue, half saturation, half brightness, half cont
                 col = GetContrast(col, contrast);
             #endif
             if (isPost){
-                col = lerp(col, ACES(col), aces);
+                #if !defined(META_PASS)
+                    col = Tonemap(col, tonemapping);
+                #endif
                 // ApplyCustomLUT(col);
             }
             col *= brightness;
@@ -171,6 +173,10 @@ void InitializeUVs(appdata v, inout v2f o){
     #if defined(_EMISSION_ON)
         o.emissionUV = ScaleOffsetRotateScrollUV(SelectUVSet(uvs, _UVEmissionSet, _UVEmissionSwizzle, o.worldPos, o.localPos), _EmissionMap_ST.xy, _EmissionMap_ST.zw, _UVEmissionRotation, _UVEmissionScroll);
         o.uv3.xy = ScaleOffsetRotateScrollUV(SelectUVSet(uvs, _UVEmissionMaskSet, _UVEmissionMaskSwizzle, o.worldPos, o.localPos), _EmissionMask_ST.xy, _EmissionMask_ST.zw, _UVEmissionMaskRotation, _UVEmissionMaskScroll);
+    #endif
+
+    #if AUDIOLINK_VERTEX
+        o.audioLinkEmission = _AudioLinkEmission > 0 ? GetAudioLinkEmission() : 1;
     #endif
 
     #if defined(LIGHTMAP_ON) || defined(LTCGI)
@@ -287,6 +293,10 @@ float3 triplanar_normal(Texture2D tex, SamplerState samp, float4 tilingOffset, f
     half3 normalY = half3(tnormalY.x, 0.0, tnormalY.y);
     half3 normalZ = half3(tnormalZ.xy, 0.0);
     
+    // World normals are flipped on back faces already
+    if (_TriplanarCoordSpace == 0)
+        surfaceNormal *= localNormalSign;
+
     // Triblend normals and add to world normal
     float3 result = 
         normalX.xyz * blend.x +
@@ -295,7 +305,7 @@ float3 triplanar_normal(Texture2D tex, SamplerState samp, float4 tilingOffset, f
         surfaceNormal;
 
     if (_TriplanarCoordSpace == 0)
-        result = mul((float3x3) unity_ObjectToWorld, result);
+        result = UnityObjectToWorldNormal(result);
 
     return normalize(result);
 }
@@ -429,8 +439,11 @@ float CalcMipLevel(float2 texture_coord){
     return max(0.0, 0.5 * log2(delta_max_sqr));
 }
 
-float CutoutAlpha(float alpha, float2 uv){
-    float cleanAlpha = (alpha - _Cutoff) / max(fwidth(alpha), 0.0001) + 0.5;
+float CutoutAlpha(float alpha, float2 uv, float2 screenPos){
+    float alphaWidth = max(fwidth(alpha), 0.0001);
+    if (_SoftenEdgeToggle == 1)
+        alpha = SoftenEdge(alpha, screenPos, _SoftenEdge, _SoftenEdgeBias);
+    float cleanAlpha = (alpha - _Cutoff) / alphaWidth + 0.5;
     if (_MipMapRescaling == 1)
         cleanAlpha *= 1 + CalcMipLevel(uv * lerp(_MainTex_TexelSize.zw, _AlphaMask_TexelSize.zw, _AlphaSource)) * _MipMapScale;
 
@@ -443,7 +456,7 @@ float CutoutAlpha(float alpha, float2 uv){
     return cleanAlpha;
 }
 
-half4 SampleBaseColor(float2 uv, float2 alphaUV, half vertAlpha){
+half4 SampleBaseColor(float2 uv, float2 alphaUV, half vertAlpha, float2 screenPos){
     half4 baseColor = SampleTexture(_MainTex, uv) * _Color;
     #if !defined(STANDARD_MOBILE)
         if (_AlphaSource == 1)
@@ -452,7 +465,7 @@ half4 SampleBaseColor(float2 uv, float2 alphaUV, half vertAlpha){
             baseColor.a = vertAlpha;
     #endif
     #if defined(_ALPHATEST_ON)
-        baseColor.a = CutoutAlpha(baseColor.a, lerp(uv, alphaUV, _AlphaSource));
+        baseColor.a = CutoutAlpha(baseColor.a, lerp(uv, alphaUV, _AlphaSource), screenPos);
     #endif
     baseColor.rgb = Filtering(baseColor.rgb, _Hue, _Saturation, _Brightness, _Contrast, 0, false);
     return baseColor;
@@ -464,12 +477,24 @@ half4 SampleDetailBaseColor(float2 uv){
     return detailBaseColor;
 }
 
+half2 GetMirrorWrapSign(float2 uv, half2 mirror){
+    return 1 - 2 * mirror * step(0.5, frac(uv * 0.5));
+}
+
 half3 SampleNormalMap(float2 uv){
-    return UnpackScaleNormal(SampleTexture(_NormalMap, uv), _NormalStrength);
+    half3 normal = UnpackScaleNormal(SampleTexture(_NormalMap, uv), _NormalStrength);
+    #if !defined(_STOCHASTIC_ON)
+        normal.xy *= GetMirrorWrapSign(uv, _MirrorWrap.xy);
+    #endif
+    return normal;
 }
 
 half3 SampleDetailNormalMap(float2 uv, half mask){
-    return UnpackScaleNormal(SampleDetailTexture(_DetailNormalMap, uv), _DetailNormalStrength * mask);
+    half3 normal = UnpackScaleNormal(SampleDetailTexture(_DetailNormalMap, uv), _DetailNormalStrength * mask);
+    #if !defined(_STOCHASTIC_DETAIL_ON)
+        normal.xy *= GetMirrorWrapSign(uv, _MirrorWrap.zw);
+    #endif
+    return normal;
 }
 
 half4 SamplePackedMap(float2 uv){
@@ -567,6 +592,8 @@ half4 GetEmission(v2f i){
             if (_AudioLinkEmission > 0 && _AudioLinkEmissionMeta > 0)
                 emissTex *= GetAudioLinkEmission();
         #endif
+    #elif AUDIOLINK_VERTEX
+        emissTex *= i.audioLinkEmission;
     #elif AUDIOLINK_ENABLED
         [branch]
         if (_AudioLinkEmission > 0)
@@ -667,11 +694,17 @@ void CalculateNormals(v2f i, inout InputData id, float3x3 tangentToWorld, float 
     #endif
     
     #if defined(_DETAIL_NORMAL_ON)
+        half detailStrength = detailMask;
+        #if NORMALMAP_ENABLED
+            // Replace fades to the whole detail normal
+            if (_SampleNormal == 1 && _DetailMaskMode == 1)
+                detailStrength = 1;
+        #endif
         #if defined(_TRIPLANAR_DETAIL_ON)
             // even though this is the detail texture, we need to have all of our normals in the same tangent space – so, use tangentToWorld here
-            tsNormalDetail = mul(triplanar_normal(_DetailNormalMap, sampler_DefaultDetailSampler, _DetailMainTex_ST, _DetailNormalStrength * detailMask), transpose(tangentToWorld));
+            tsNormalDetail = mul(triplanar_normal(_DetailNormalMap, sampler_DefaultDetailSampler, _DetailMainTex_ST, _DetailNormalStrength * detailStrength), transpose(tangentToWorld));
         #else
-            tsNormalDetail = SampleDetailNormalMap(i.uv0.zw, detailMask);
+            tsNormalDetail = SampleDetailNormalMap(i.uv0.zw, detailStrength);
             // we now need to decide if this is the correct tangent-space!
 
             // if triplanar sampling is enabled for the main texture, then we act like it's using UV0.
@@ -739,11 +772,11 @@ void InitializeInputData(v2f i, inout InputData id, float3x3 tangentToWorld, boo
     id.isFrontFace = isFrontFace;
 
     half detailMask = 1;
-    #if DETAIL_MASK_NEEDED
+    #if (DETAIL_MASK_NEEDED) && !defined(MOBILE_NO_DETAIL_MASK)
         detailMask = MOCHIE_SAMPLE_TEX2D_SAMPLER(_DetailMask, sampler_DefaultSampler, i.uv1.xy)[_DetailMaskChannel];
     #endif
 
-    id.baseColor = SampleBaseColor(i.uv0.xy, i.uv4.zw, i.color.a);
+    id.baseColor = SampleBaseColor(i.uv0.xy, i.uv4.zw, i.color.a, i.pos.xy);
     #if IS_TRANSPARENT
         id.alpha = saturate(id.baseColor.a);
     #else

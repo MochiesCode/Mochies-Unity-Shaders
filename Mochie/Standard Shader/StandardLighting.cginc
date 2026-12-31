@@ -11,7 +11,7 @@ void ApplyLighting(inout InputData id, LightingData ld){
     id.diffuse.rgb += ld.lightVolumeSpecularity;
     id.diffuse.rgb += ld.subsurfaceCol;
     id.diffuse.rgb += id.emission.rgb;
-    id.diffuse.rgb = Filtering(id.diffuse.rgb, _HuePost, _SaturationPost, _BrightnessPost, _ContrastPost, _ACES, true);
+    id.diffuse.rgb = Filtering(id.diffuse.rgb, _HuePost, _SaturationPost, _BrightnessPost, _ContrastPost, _Tonemapping, true);
 }
 
 float3x3 ConstructTBNMatrix(inout v2f i, bool isFrontFace){
@@ -20,6 +20,7 @@ float3x3 ConstructTBNMatrix(inout v2f i, bool isFrontFace){
     float3 binormal = cross(i.normal.xyz, i.tangent.xyz) * crossSign;
     if (!isFrontFace && _FlipBackfaceNormals == 1){
         i.normal = -i.normal;
+        localNormalSign = -1;
     }
     return float3x3(i.tangent.xyz, binormal, i.normal.xyz);
 }
@@ -357,7 +358,8 @@ void GetIndirectLighting(v2f i, InputData id, float3 viewDir, inout float3 indir
                     float3 lightmapL0 = indirectCol;
                 #endif
 
-                float bakeryLMSpecRough = id.roughness * id.roughness; // max(0.001, id.roughness); - looks terrible lol
+                float bakeryLMSpecRough = saturate(id.roughness + _BakeryLMSpecRoughness);
+                bakeryLMSpecRough *= bakeryLMSpecRough; // max(0.001, id.roughness); - looks terrible lol
                 #if defined(BAKERY_MONOSH)
                     BakeryMonoSH(indirectCol, lmSpec, lightmapDir, id.normal, viewDir, bakeryLMSpecRough);
                 #elif defined(BAKERY_RNM)

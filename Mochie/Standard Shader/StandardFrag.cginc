@@ -35,6 +35,11 @@ float4 frag (v2f i, bool isFrontFace : SV_IsFrontFace) : SV_Target {
     InputData id = (InputData)0;
     InitializeInputData(i, id, tangentToWorld, isFrontFace);
 
+    #if defined(_ALPHADITHER_ON)
+        DitherClip(id.alpha, i.pos.xy);
+        id.alpha = 1;
+    #endif
+
     #if defined(_SUBSURFACE_ON)
         half shadow = UNITY_SHADOW_ATTENUATION(i, i.worldPos);
         shadow = FadeShadows(i.worldPos, i.lightmapUV, shadow);
